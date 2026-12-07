@@ -1,0 +1,17 @@
+window,asset,1,5,22
+2018–2026,BTC-USD,har,har,har
+2018–2026,CSBGE7.MI,"ewma, garch, gjr_garch, har","ewma, gjr_garch, har","ewma, har"
+2018–2026,FTSEMIB.MI,gjr_garch,gjr_garch,"garch, gjr_garch, har"
+2018–2026,SWDA.MI,gjr_garch,gjr_garch,"garch, gjr_garch, har"
+2018–2026,XMME.MI,"ewma, garch, gjr_garch","ewma, garch, gjr_garch, har","ewma, garch, gjr_garch, har"
+2018–2026,^GSPC,,"garch, gjr_garch, har","garch, gjr_garch, har"
+2018–2026,^IXIC,,har,"garch, gjr_garch, har"
+2018–2026,^STOXX50E,,gjr_garch,"garch, gjr_garch, har"
+2023–2026,BTC-USD,garch,"ewma, garch, gjr_garch","ewma, gjr_garch"
+2023–2026,CSBGE7.MI,"ewma, garch, gjr_garch, har","ewma, garch, gjr_garch, har, historical","ewma, garch, gjr_garch, har, historical"
+2023–2026,FTSEMIB.MI,,"gjr_garch, har","ewma, garch, gjr_garch, har, historical"
+2023–2026,SWDA.MI,gjr_garch,gjr_garch,gjr_garch
+2023–2026,XMME.MI,"ewma, garch, gjr_garch","ewma, garch, gjr_garch, har","ewma, garch, gjr_garch, har, historical"
+2023–2026,^GSPC,gjr_garch,gjr_garch,gjr_garch
+2023–2026,^IXIC,gjr_garch,"garch, gjr_garch, har","garch, gjr_garch, har"
+2023–2026,^STOXX50E,,"gjr_garch, har","ewma, garch, gjr_garch, har"

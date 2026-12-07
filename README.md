@@ -26,7 +26,12 @@ A reproducible benchmark that pits zero-shot and fine-tuned time-series foundati
 - **Robust losses.** QLIKE and MSE for volatility (Patton, 2011), CRPS and pinball loss for
   distributions, Kupiec and Christoffersen tests for VaR.
 - **Significance, not leaderboards.** Diebold–Mariano tests and the Model Confidence Set
-  (Hansen, Lunde & Nason, 2011) decide which models are actually distinguishable.
+  (Hansen, Lunde & Nason, 2011) decide which models are actually distinguishable. The DM test
+  uses a data-dependent Newey–West bandwidth (Andrews, 1991): a fixed lag rule rejected a true
+  null 24% of the time in simulation with volatility-like persistence; the adaptive one 7–9%.
+- **Enough origins.** Inference runs on long windows (2018–2026, 2023–2026). November 2026 is
+  a case study told by the figures: about 20 origins at 1 and 5 days, and only 2–4 at 22 days,
+  since a 22-day target from a mid-November origin is not observed yet.
 
 ## Data decisions
 
@@ -83,7 +88,7 @@ uv run python -m fmbench.baselines   # classical forecasts into forecasts/ (~15 
 - [x] Data download and targets
 - [x] Classical baselines (historical, EWMA, GARCH, GJR-GARCH, log-HAR)
 - [ ] Foundation-model notebooks (Kaggle)
-- [ ] Evaluation and statistical tests
+- [x] Evaluation and statistical tests (QLIKE, VaR breaches, Diebold–Mariano, Model Confidence Set)
 - [ ] Volatility-targeting backtest
 - [ ] Write-up
 

@@ -121,7 +121,9 @@ def loss_heatmap(df: pd.DataFrame, which: str = "primary") -> Path:
             "close-to-close returns.")
     panels = [
         ("2018–2026, 1 day ahead", loss_table(df, 1)),
-        ("November 2026 shock, 22 days ahead", loss_table(df, 22, "2026-11-01", "2026-11-30")),
+        # 5 days, not 22: a 22-day target from a mid-November origin is not observed yet,
+        # which would leave only 2-4 origins in the month.
+        ("November 2026 shock, 5 days ahead", loss_table(df, 5, "2026-11-01", "2026-11-30")),
     ]
     models = ["ewma", "garch", "gjr_garch", "har"]
     assets = list(UNIVERSE)

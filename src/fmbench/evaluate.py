@@ -12,6 +12,8 @@ import pandas as pd
 from fmbench.baselines import FORECAST_DIR, proxies_for, series_for
 from fmbench.targets import forward_sum
 
+MIN_ORIGINS = 15
+
 PERIODS = {
     "2018–2026": (None, None),
     "Nov 2026": ("2026-11-01", "2026-11-30"),
@@ -77,13 +79,22 @@ def var_hits(df: pd.DataFrame, level: str = "q01") -> pd.Series:
     return (d["r1"] < d[level]).groupby(d["model"]).mean()
 
 
-def robustness(df: pd.DataFrame, horizons=(1, 22)) -> pd.DataFrame:
-    """Best model per asset under gk and under cc, for assets scored on both."""
+def robustness(df: pd.DataFrame, horizons=(1, 5, 22)) -> pd.DataFrame:
+    """Best model per asset under gk and under cc, for assets scored on both.
+
+    A period is scored at a horizon only if it holds at least MIN_ORIGINS origins with
+    observed targets (November 2026 at 22 days has 2-4, so it is skipped).
+    """
     both = [a for a in df["asset"].unique() if len(proxies_for(a)) > 1]
     d = df[df["asset"].isin(both)]
     rows = []
     for period, (start, end) in PERIODS.items():
         for h in horizons:
+            sel = d[(d.horizon == h) & d.y.notna() & (d.model == d.model.iloc[0])]
+            if start is not None:
+                sel = sel[(sel.origin >= pd.Timestamp(start)) & (sel.origin <= pd.Timestamp(end))]
+            if sel.groupby(["asset", "proxy"]).size().min() < MIN_ORIGINS:
+                continue
             best = {
                 p: loss_table(d[d["proxy"] == p], h, start, end).idxmin(axis=1)
                 for p in ("gk", "cc")

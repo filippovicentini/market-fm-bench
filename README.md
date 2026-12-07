@@ -28,6 +28,27 @@ A reproducible benchmark that pits zero-shot and fine-tuned time-series foundati
 - **Significance, not leaderboards.** Diebold–Mariano tests and the Model Confidence Set
   (Hansen, Lunde & Nason, 2011) decide which models are actually distinguishable.
 
+## Data decisions
+
+Free daily data needs checking before it can score volatility forecasts.
+
+- **Variance proxy.** Garman–Klass (range-based) where OHLC bars are clean: equity indices and
+  Bitcoin. Squared close-to-close returns for UCITS ETFs, whose intraday bars are unreliable.
+  Both are unbiased enough for QLIKE/MSE to rank models correctly (Patton, 2011).
+- **Proxy scale.** Range-based variance comes out at 70–90% of close-to-close variance. Models fitted
+  on returns (EWMA, GARCH) are rescaled by the ratio estimated on past data only, so every model
+  forecasts the quantity it is scored on.
+- **Clean starts.** Old index history often reports Open equal to the previous Close (96% of
+  S&P 500 days in 2000–04), so each index starts when its bars become clean. Early ETF history
+  on Borsa Italiana is stale (SWDA: unchanged close on 51% of 2011 days), and the trade that
+  finally prints shows the move of several days at once; each ETF starts when unchanged closes
+  fall below 5%.
+- **Dropped.** EUR/USD and gold futures: their free daily bars give range-based variance far
+  from close-to-close variance.
+- **GARCH fits.** Fits that fail to converge or have near-infinite-variance tails (nu ≤ 2.5)
+  are replaced by the last valid parameters. Fits on the IGARCH boundary (persistence = 1) are
+  kept: they are genuine for Bitcoin and for euro government bonds after the 2022 rate shock.
+
 ## Architecture
 
 ```
@@ -49,13 +70,14 @@ Producers and evaluator are decoupled: any model that writes the forecast schema
 
 ```bash
 uv sync
-uv run python -m fmbench.data      # download prices into data/
+uv run python -m fmbench.data        # download prices into data/
+uv run python -m fmbench.baselines   # classical forecasts into forecasts/ (~15 min on a laptop CPU)
 ```
 
 ## Status
 
 - [x] Data download and targets
-- [ ] Classical baselines
+- [x] Classical baselines (historical, EWMA, GARCH, GJR-GARCH, log-HAR)
 - [ ] Foundation-model notebooks (Kaggle)
 - [ ] Evaluation and statistical tests
 - [ ] Volatility-targeting backtest

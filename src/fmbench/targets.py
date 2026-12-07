@@ -32,6 +32,22 @@ def clean_start(
     return prices if dirty.empty else prices.loc[dirty.index[-1]:].iloc[1:]
 
 
+def liquid_start(
+    prices: pd.DataFrame, window: int = 250, max_stale: float = 0.05
+) -> pd.DataFrame:
+    """Drop the early history of a thinly traded ETF.
+
+    When nobody trades, the close is carried over and the return is exactly zero; the
+    move is then booked all at once on the next trade, which looks like a crash or a
+    spike. A series starts after the last trailing window with more than `max_stale`
+    unchanged closes.
+    """
+    stale = (prices["Close"].diff() == 0).astype(float)
+    share = stale.rolling(window, min_periods=window).mean()
+    dirty = share[share > max_stale]
+    return prices if dirty.empty else prices.loc[dirty.index[-1]:].iloc[1:]
+
+
 def log_returns(prices: pd.DataFrame) -> pd.Series:
     return np.log(prices["Close"]).diff().rename("ret")
 
@@ -65,6 +81,7 @@ def build_targets(
         prices = clean_start(prices, continuous=continuous)
         var = garman_klass(prices)
     elif proxy == "cc":
+        prices = liquid_start(prices)
         var = (log_returns(prices) ** 2).rename("var_cc")
     else:
         raise ValueError(f"unknown proxy {proxy!r}")

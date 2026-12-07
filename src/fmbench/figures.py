@@ -14,7 +14,7 @@ from matplotlib.colors import LinearSegmentedColormap, LogNorm
 
 from fmbench.baselines import series_for
 from fmbench.data import UNIVERSE
-from fmbench.evaluate import load_forecasts, loss_table, var_hits, with_realized
+from fmbench.evaluate import load_forecasts, loss_table, primary, var_hits, with_realized
 
 OUT = Path(__file__).resolve().parents[2] / "results" / "figures"
 
@@ -67,13 +67,18 @@ def november_shock(df: pd.DataFrame, asset: str = "^IXIC") -> Path:
     """Realized daily volatility vs one-day-ahead forecasts around the November 2026 shock."""
     models = ["historical", "har", "gjr_garch"]  # slow, average-based, asymmetric
     start, end = pd.Timestamp("2026-10-01"), pd.Timestamp("2026-12-04")
-    _, proxy = series_for(asset)
+    ret, proxy = series_for(asset, "gk")
     realized = np.sqrt(proxy.loc[start:end]) * ANN * 100
+    abs_ret = ret.abs().loc[start:end] * ANN * 100
 
     fig, ax = plt.subplots(figsize=(10, 5))
-    ax.bar(realized.index, realized, width=0.8, color=NEUTRAL, label="Realized (Garman–Klass)")
+    ax.bar(realized.index, realized, width=0.8, color=NEUTRAL, label="Realized, Garman–Klass")
+    # the close-to-close view of the same day: on straight-line crash days it sits far above
+    ax.scatter(abs_ret.index, abs_ret, s=22, facecolors="white", edgecolors=INK2, linewidths=1.2,
+               zorder=3, label="Realized, |close-to-close return|")
+    gk = df[(df.asset == asset) & (df.proxy == "gk") & (df.horizon == 1)]
     for color, m in zip(SLOT, models):
-        g = df[(df.asset == asset) & (df.model == m) & (df.horizon == 1)].set_index("origin")["var"]
+        g = gk[gk.model == m].set_index("origin")["var"]
         # a forecast made at origin t is for day t+1: plot it on the day it forecasts
         f = (np.sqrt(g) * ANN * 100).shift(1).loc[start:end]
         ax.plot(f.index, f, color=color, lw=2, label=MODEL_LABEL[m])
@@ -95,7 +100,7 @@ def november_shock(df: pd.DataFrame, asset: str = "^IXIC") -> Path:
     ax.set_title(f"{ASSET_LABEL[asset]}: realized volatility vs one-day-ahead forecasts", pad=22)
     ax.text(0, 1.025, "Oct–Dec 2026. Each line is the forecast made the evening before.",
             transform=ax.transAxes, color=INK2, fontsize=9)
-    ax.legend(loc="upper left", bbox_to_anchor=(0, -0.08), ncol=4, fontsize=9)
+    ax.legend(loc="upper left", bbox_to_anchor=(0, -0.08), ncol=3, fontsize=9)
     ax.set_xlim(start - pd.Timedelta(days=1), end + pd.Timedelta(days=9))
     fig.autofmt_xdate(rotation=0, ha="center")
     path = OUT / "november_shock.png"
@@ -104,8 +109,16 @@ def november_shock(df: pd.DataFrame, asset: str = "^IXIC") -> Path:
     return path
 
 
-def loss_heatmap(df: pd.DataFrame) -> Path:
-    """QLIKE of each model relative to the naive benchmark: below 1 beats it."""
+def loss_heatmap(df: pd.DataFrame, which: str = "primary") -> Path:
+    """QLIKE of each model relative to the naive benchmark: below 1 beats it.
+
+    which="primary" scores indices and Bitcoin on Garman–Klass and ETFs on close-to-close;
+    which="cc" scores every asset on close-to-close, the robustness check.
+    """
+    df = primary(df) if which == "primary" else df[df["proxy"] == "cc"]
+    note = ("Indices and Bitcoin scored on Garman–Klass, ETFs on close-to-close."
+            if which == "primary" else "Robustness check: every asset scored on squared "
+            "close-to-close returns.")
     panels = [
         ("2018–2026, 1 day ahead", loss_table(df, 1)),
         ("November 2026 shock, 22 days ahead", loss_table(df, 22, "2026-11-01", "2026-11-30")),
@@ -138,9 +151,9 @@ def loss_heatmap(df: pd.DataFrame) -> Path:
     fig.suptitle("Forecast loss relative to the naive benchmark (QLIKE ratio)",
                  x=0.01, ha="left", fontweight="bold", fontsize=12)
     fig.text(0.01, 0.92, "Below 1 (blue) beats the 1-month historical average; "
-             "bold marks the best model per asset.", color=INK2, fontsize=9)
+             f"bold marks the best model per asset. {note}", color=INK2, fontsize=9)
     fig.tight_layout(rect=(0, 0, 1, 0.92))
-    path = OUT / "loss_heatmap.png"
+    path = OUT / ("loss_heatmap.png" if which == "primary" else "loss_heatmap_cc.png")
     fig.savefig(path)
     plt.close(fig)
     return path
@@ -176,8 +189,10 @@ def var_backtest(df: pd.DataFrame) -> Path:
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     df = with_realized(load_forecasts())
-    for make in (november_shock, loss_heatmap, var_backtest):
-        print(make(df))
+    print(november_shock(df))
+    print(loss_heatmap(df, "primary"))
+    print(loss_heatmap(df, "cc"))
+    print(var_backtest(df))
 
 
 if __name__ == "__main__":

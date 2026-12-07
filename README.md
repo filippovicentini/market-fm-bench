@@ -32,9 +32,13 @@ A reproducible benchmark that pits zero-shot and fine-tuned time-series foundati
 
 Free daily data needs checking before it can score volatility forecasts.
 
-- **Variance proxy.** Garman–Klass (range-based) where OHLC bars are clean: equity indices and
-  Bitcoin. Squared close-to-close returns for UCITS ETFs, whose intraday bars are unreliable.
-  Both are unbiased enough for QLIKE/MSE to rank models correctly (Patton, 2011).
+- **Two variance proxies.** Garman–Klass (range-based) is efficient but reads a straight-line
+  crash day as drift: on 5 Nov 2026 the Nasdaq opened at its high and closed 5.7% lower, and
+  Garman–Klass puts that day at 33% annualized volatility against 90% from the close-to-close
+  return. Squared close-to-close returns are unbiased but noisy. Indices and Bitcoin are scored
+  on both, and a result counts as robust only if it holds under both. UCITS ETFs, whose
+  intraday bars are unreliable, are scored on close-to-close only. Every model is fitted on the
+  proxy it is scored against.
 - **Proxy scale.** Range-based variance comes out at 70–90% of close-to-close variance. Models fitted
   on returns (EWMA, GARCH) are rescaled by the ratio estimated on past data only, so every model
   forecasts the quantity it is scored on.

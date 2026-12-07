@@ -1,7 +1,7 @@
 """Classical forecasting models, run with rolling origins and periodic refits.
 
 Every model writes the same long-format schema (see `SCHEMA`), one row per
-(asset, origin, horizon). Foundation-model notebooks write the same schema, so the
+(asset, proxy, origin, horizon). Foundation-model notebooks write the same schema, so the
 evaluator never needs to know which family a forecast came from.
 
 No look-ahead: a forecast made at origin t uses closing data up to t only, and models
@@ -31,23 +31,42 @@ MIN_HISTORY = 500  # clean days required before the first forecast of an asset
 # legitimate model (Bitcoin, euro bonds after 2022). Only fits beyond it are rejected.
 MAX_PERSISTENCE = 1.0 + 1e-6
 
-SCHEMA = ["asset", "origin", "model", "horizon", "var"] + [f"q{int(q * 100):02d}" for q in QUANTILES]
+SCHEMA = ["asset", "proxy", "origin", "model", "horizon", "var"] + [
+    f"q{int(q * 100):02d}" for q in QUANTILES
+]
 
 
 # --------------------------------------------------------------------------- inputs
 
 
-def series_for(ticker: str) -> tuple[pd.Series, pd.Series]:
-    """Daily log returns and the daily variance proxy the asset is scored on."""
+def proxies_for(ticker: str) -> tuple[str, ...]:
+    """Variance proxies an asset is scored on.
+
+    "gk" (Garman–Klass) is efficient but reads a straight-line crash day as drift and
+    understates it; "cc" (squared close-to-close return) is unbiased but noisy. A result
+    counts as robust only if it holds under both. Thinly traded ETFs have no clean
+    intraday bars, so they are scored on "cc" only.
+    """
+    return ("cc",) if ticker in CLOSE_ONLY else ("gk", "cc")
+
+
+def series_for(ticker: str, proxy: str | None = None) -> tuple[pd.Series, pd.Series]:
+    """Daily log returns and a daily variance proxy, on the same clean sample.
+
+    `proxy` defaults to the asset's primary proxy, the first of `proxies_for`.
+    """
+    proxy = proxy or proxies_for(ticker)[0]
+    if proxy not in proxies_for(ticker):
+        raise ValueError(f"{ticker} cannot be scored on proxy {proxy!r}")
     prices = load(ticker)
     if ticker in CLOSE_ONLY:
         ret = log_returns(liquid_start(prices)).dropna()
         return ret, (ret**2).rename("proxy")
     prices = clean_start(prices, continuous=ticker in CONTINUOUS)
-    ret = log_returns(prices)
-    proxy = garman_klass(prices)
-    both = pd.concat([ret, proxy], axis=1).dropna()
-    return both["ret"], both["var_gk"].rename("proxy")
+    both = pd.concat([log_returns(prices), garman_klass(prices)], axis=1).dropna()
+    ret = both["ret"]
+    var = both["var_gk"] if proxy == "gk" else ret**2
+    return ret, var.rename("proxy")
 
 
 def proxy_scale(ret: pd.Series, proxy: pd.Series, until: pd.Timestamp) -> float:
@@ -88,7 +107,7 @@ def frame(asset: str, model: str, var: pd.DataFrame, q: pd.DataFrame | None = No
 
 
 def qcols() -> list[str]:
-    return SCHEMA[5:]
+    return SCHEMA[6:]
 
 
 # --------------------------------------------------------------------------- models
@@ -203,11 +222,15 @@ def run(models: list[str] | None = None, assets: list[str] | None = None) -> Non
     for name in models or MODELS:
         parts = []
         for asset in assets or UNIVERSE:
-            ret, proxy = series_for(asset)
-            parts.append(MODELS[name](asset, ret, proxy))
+            for proxy_name in proxies_for(asset):
+                ret, proxy = series_for(asset, proxy_name)
+                part = MODELS[name](asset, ret, proxy)
+                part["proxy"] = proxy_name
+                parts.append(part)
         df = pd.concat(parts, ignore_index=True)
         df.to_parquet(FORECAST_DIR / f"{name}.parquet", index=False)
-        print(f"{name:<11} {len(df):>7} rows  {df['asset'].nunique()} assets")
+        print(f"{name:<11} {len(df):>7} rows  {df['asset'].nunique()} assets  "
+              f"proxies {sorted(df['proxy'].unique())}")
 
 
 if __name__ == "__main__":

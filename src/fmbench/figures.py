@@ -1,0 +1,184 @@
+"""Static figures for the README, written to results/figures/."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+from matplotlib.colors import LinearSegmentedColormap, LogNorm  # noqa: E402
+
+from fmbench.baselines import series_for  # noqa: E402
+from fmbench.data import UNIVERSE  # noqa: E402
+from fmbench.evaluate import load_forecasts, loss_table, var_hits, with_realized  # noqa: E402
+
+OUT = Path(__file__).resolve().parents[2] / "results" / "figures"
+
+# Reference palette (dataviz skill), light mode. Slots in fixed order.
+INK, INK2, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
+SLOT = ["#257de0", "#f47230", "#00b894"]
+NEUTRAL = "#c2c2c2"
+DIVERGING = LinearSegmentedColormap.from_list(
+    "blue_gray_red", ["#1b64be", "#84b9f3", "#efefef", "#f4a3a3", "#c42f30"]
+)
+
+MODEL_LABEL = {
+    "historical": "Historical (1-month avg)",
+    "ewma": "EWMA",
+    "garch": "GARCH",
+    "gjr_garch": "GJR-GARCH",
+    "har": "HAR",
+}
+ASSET_LABEL = {k: v.replace("iShares ", "").replace("Xtrackers ", "") for k, v in UNIVERSE.items()}
+ANN = np.sqrt(252)
+
+plt.rcParams.update(
+    {
+        "font.family": "sans-serif",
+        "font.size": 10,
+        "text.color": INK,
+        "axes.edgecolor": AXIS,
+        "axes.labelcolor": INK2,
+        "axes.titlecolor": INK,
+        "axes.titlesize": 12,
+        "axes.titleweight": "bold",
+        "axes.titlelocation": "left",
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "axes.grid": True,
+        "axes.axisbelow": True,
+        "grid.color": GRID,
+        "grid.linewidth": 0.6,
+        "xtick.color": INK2,
+        "ytick.color": INK2,
+        "legend.frameon": False,
+        "figure.dpi": 150,
+        "savefig.bbox": "tight",
+        "savefig.facecolor": "white",
+    }
+)
+
+
+def november_shock(df: pd.DataFrame, asset: str = "^IXIC") -> Path:
+    """Realized daily volatility vs one-day-ahead forecasts around the November 2026 shock."""
+    models = ["historical", "har", "gjr_garch"]  # slow, average-based, asymmetric
+    start, end = pd.Timestamp("2026-10-01"), pd.Timestamp("2026-12-04")
+    ret, proxy = series_for(asset)
+    realized = np.sqrt(proxy.loc[start:end]) * ANN * 100
+
+    fig, ax = plt.subplots(figsize=(10, 5))
+    ax.bar(realized.index, realized, width=0.8, color=NEUTRAL, label="Realized (Garman–Klass)")
+    for color, m in zip(SLOT, models):
+        g = df[(df.asset == asset) & (df.model == m) & (df.horizon == 1)].set_index("origin")["var"]
+        # a forecast made at origin t is for day t+1: plot it on the day it forecasts
+        f = (np.sqrt(g) * ANN * 100).shift(1).loc[start:end]
+        ax.plot(f.index, f, color=color, lw=2, label=MODEL_LABEL[m])
+        ax.annotate(
+            MODEL_LABEL[m].split(" (")[0],
+            (f.index[-1], f.iloc[-1]),
+            xytext=(6, 0),
+            textcoords="offset points",
+            va="center",
+            color=INK,
+            fontsize=9,
+        )
+    # event notes sit to the left of the bar they describe, clear of the forecast lines
+    for day, text, y in [("2026-11-05", "5 Nov: AI sell-off", 62), ("2026-11-23", "20–23 Nov: whipsaw", 112)]:
+        ax.annotate(text, (pd.Timestamp(day), y), xytext=(-10, 0), textcoords="offset points",
+                    ha="right", va="center", fontsize=8.5, color=INK2)
+    ax.set_ylim(0, 125)
+    ax.set_ylabel("Annualized volatility (%)")
+    ax.set_title(f"{ASSET_LABEL[asset]}: realized volatility vs one-day-ahead forecasts", pad=22)
+    ax.text(0, 1.025, "Oct–Dec 2026. Each line is the forecast made the evening before.",
+            transform=ax.transAxes, color=INK2, fontsize=9)
+    ax.legend(loc="upper left", bbox_to_anchor=(0, -0.08), ncol=4, fontsize=9)
+    ax.set_xlim(start - pd.Timedelta(days=1), end + pd.Timedelta(days=9))
+    fig.autofmt_xdate(rotation=0, ha="center")
+    path = OUT / "november_shock.png"
+    fig.savefig(path)
+    plt.close(fig)
+    return path
+
+
+def loss_heatmap(df: pd.DataFrame) -> Path:
+    """QLIKE of each model relative to the naive benchmark: below 1 beats it."""
+    panels = [
+        ("2018–2026, 1 day ahead", loss_table(df, 1)),
+        ("November 2026 shock, 22 days ahead", loss_table(df, 22, "2026-11-01", "2026-11-30")),
+    ]
+    models = ["ewma", "garch", "gjr_garch", "har"]
+    assets = list(UNIVERSE)
+    norm = LogNorm(vmin=1 / 8, vmax=8)
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.6), sharey=True)
+    for ax, (title, t) in zip(axes, panels):
+        rel = t[models].div(t["historical"], axis=0).reindex(assets)
+        ax.imshow(rel.to_numpy(), cmap=DIVERGING, norm=norm, aspect="auto")
+        ax.grid(False)
+        for s in ax.spines.values():
+            s.set_visible(False)
+        for i in range(len(assets)):
+            best = rel.iloc[i].idxmin()
+            for j, m in enumerate(models):
+                v = rel.iloc[i, j]
+                dark = v < 0.25 or v > 4
+                ax.text(j, i, f"{v:.2f}", ha="center", va="center", fontsize=9,
+                        color="white" if dark else INK,
+                        fontweight="bold" if m == best else "normal")
+        ax.set_xticks(range(len(models)), [MODEL_LABEL[m] for m in models])
+        ax.set_yticks(range(len(assets)), [ASSET_LABEL[a] for a in assets])
+        ax.tick_params(length=0)
+        ax.set_title(title, fontsize=11)
+        ax.set_xticks(np.arange(len(models) + 1) - 0.5, minor=True)
+        ax.set_yticks(np.arange(len(assets) + 1) - 0.5, minor=True)
+        ax.grid(which="minor", color="white", linewidth=2)
+    fig.suptitle("Forecast loss relative to the naive benchmark (QLIKE ratio)",
+                 x=0.01, ha="left", fontweight="bold", fontsize=12)
+    fig.text(0.01, 0.92, "Below 1 (blue) beats the 1-month historical average; "
+             "bold marks the best model per asset.", color=INK2, fontsize=9)
+    fig.tight_layout(rect=(0, 0, 1, 0.92))
+    path = OUT / "loss_heatmap.png"
+    fig.savefig(path)
+    plt.close(fig)
+    return path
+
+
+def var_backtest(df: pd.DataFrame) -> Path:
+    """How often next-day losses breach each model's 1% and 5% Value-at-Risk."""
+    models = ["historical", "ewma", "garch", "gjr_garch"]
+    fig, axes = plt.subplots(1, 2, figsize=(10, 3.8))
+    for ax, (level, nominal) in zip(axes, [("q01", 1.0), ("q05", 5.0)]):
+        hits = var_hits(df, level).reindex(models) * 100
+        y = np.arange(len(models))
+        ax.barh(y, hits, height=0.55, color=SLOT[0])
+        ax.axvline(nominal, color=INK, lw=1, ls="--")
+        ax.text(nominal, -0.6, f" target {nominal:.0f}%", color=INK, fontsize=9, va="bottom")
+        for yi, v in zip(y, hits):
+            ax.text(v, yi, f" {v:.2f}%", va="center", fontsize=9, color=INK)
+        ax.set_yticks(y, [MODEL_LABEL[m] for m in models])
+        ax.set_ylim(len(models) - 0.5, -0.9)  # top to bottom, with room for the target label
+        ax.grid(axis="y", visible=False)
+        ax.set_xlim(0, max(hits.max(), nominal) * 1.25)
+        ax.set_title(f"{nominal:.0f}% Value-at-Risk", fontsize=11)
+        ax.set_xlabel("Days with a loss beyond VaR (%)")
+    fig.suptitle("VaR backtest: breach rate vs target, all assets, 2018–2026",
+                 x=0.01, ha="left", fontweight="bold", fontsize=12)
+    fig.tight_layout()
+    path = OUT / "var_backtest.png"
+    fig.savefig(path)
+    plt.close(fig)
+    return path
+
+
+def main() -> None:
+    OUT.mkdir(parents=True, exist_ok=True)
+    df = with_realized(load_forecasts())
+    for make in (november_shock, loss_heatmap, var_backtest):
+        print(make(df))
+
+
+if __name__ == "__main__":
+    main()

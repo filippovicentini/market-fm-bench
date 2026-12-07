@@ -7,14 +7,14 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-import numpy as np  # noqa: E402
-import pandas as pd  # noqa: E402
-from matplotlib.colors import LinearSegmentedColormap, LogNorm  # noqa: E402
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from matplotlib.colors import LinearSegmentedColormap, LogNorm
 
-from fmbench.baselines import series_for  # noqa: E402
-from fmbench.data import UNIVERSE  # noqa: E402
-from fmbench.evaluate import load_forecasts, loss_table, var_hits, with_realized  # noqa: E402
+from fmbench.baselines import series_for
+from fmbench.data import UNIVERSE
+from fmbench.evaluate import load_forecasts, loss_table, var_hits, with_realized
 
 OUT = Path(__file__).resolve().parents[2] / "results" / "figures"
 
@@ -67,7 +67,7 @@ def november_shock(df: pd.DataFrame, asset: str = "^IXIC") -> Path:
     """Realized daily volatility vs one-day-ahead forecasts around the November 2026 shock."""
     models = ["historical", "har", "gjr_garch"]  # slow, average-based, asymmetric
     start, end = pd.Timestamp("2026-10-01"), pd.Timestamp("2026-12-04")
-    ret, proxy = series_for(asset)
+    _, proxy = series_for(asset)
     realized = np.sqrt(proxy.loc[start:end]) * ANN * 100
 
     fig, ax = plt.subplots(figsize=(10, 5))

@@ -98,11 +98,18 @@ def run_chronos(name, ctx):
 
     repo, rev = MODELS[name]
     pipe = BaseChronosPipeline.from_pretrained(repo, revision=rev, device_map="cuda",
-                                               torch_dtype=torch.float32)
+                                               dtype=torch.float32)
+    kwargs = {}
+    if name != "chronos_bolt_base":
+        # No look-ahead: a batch holds contexts of the same series at later origins, so
+        # cross-learning (on by default in Chronos-3) would let a forecast see the future.
+        # context_length stops the pipeline from padding every series to its maximum.
+        kwargs = {"cross_learning": False, "context_length": CONTEXT}
     out = []
     for i in range(0, len(ctx), CHUNK):
         batch = [torch.from_numpy(c) for c in ctx[i : i + CHUNK]]
-        q, _ = pipe.predict_quantiles(batch, prediction_length=H, quantile_levels=DECILES)
+        q, _ = pipe.predict_quantiles(batch, prediction_length=H, quantile_levels=DECILES,
+                                      **kwargs)
         if isinstance(q, list):  # Chronos-2/3: one (n_variates, H, Q) tensor per series
             q = torch.stack([x[0] for x in q])
         out.append(q.float().cpu().numpy())

@@ -16,6 +16,7 @@ MIN_ORIGINS = 15
 
 PERIODS = {
     "2018–2026": (None, None),
+    "Unseen: Nov 2025–2026": ("2025-11-01", None),  # see significance.WINDOWS
     "Nov 2026": ("2026-11-01", "2026-11-30"),
 }
 

@@ -1,12 +1,15 @@
 """Zero-shot volatility forecasts from time-series foundation models, on a Kaggle or Colab GPU.
 
-Input  (Kaggle dataset): series.parquet  asset, proxy, date, var  (daily variance proxy)
+Input  (Kaggle dataset): series.parquet  asset, proxy, date, var, ret (variance proxy, return)
                          origins.parquet asset, proxy, origin     (same origins as baselines)
 Output (/kaggle/working): <model>.parquet in the benchmark SCHEMA, one file per model,
                           plus run_log.json with timings and errors.
 
 Every model gets the same task: the log of the last CONTEXT daily variances, and the
-next H steps to forecast. Per-step deciles are turned into a mean variance by averaging
+next H steps to forecast. The *_ret variants of Chronos-2 and Chronos-3 also get the daily
+returns of the same window as a past covariate: the sign of a return is what lets
+GJR-GARCH raise its forecast after a fall (the leverage effect), and the zero-shot runs
+never see it. Per-step deciles are turned into a mean variance by averaging
 exp() over the nine deciles, then summed over 1, 5 and 22 days. A lognormal fit was
 rejected: the log of a squared return has a long left tail, and the fit overstated the
 mean about threefold. The decile average misses the extreme tails; that bias is stable
@@ -45,6 +48,11 @@ MODELS = {
     "chronos_3_base": ("amazon/chronos-3-base", "82143e8cca0640097599f53020829e66423e1f20"),
     "timesfm_2p5": ("google/timesfm-2.5-200m-pytorch", "1d952420fba87f3c6dee4f240de0f1a0fbc790e3"),
 }
+# Same checkpoints, with the daily return as a past covariate.
+MODELS["chronos_2_ret"] = MODELS["chronos_2"]
+MODELS["chronos_3_base_ret"] = MODELS["chronos_3_base"]
+# Run by default: the zero-shot set. The *_ret variants are asked for with --models=.
+DEFAULT = ["chronos_bolt_base", "chronos_2", "chronos_3_base", "timesfm_2p5"]
 
 
 # --------------------------------------------------------------------------- data
@@ -61,10 +69,11 @@ def find_data() -> Path:
 
 
 def build_contexts(series: pd.DataFrame, origins: pd.DataFrame):
-    """Log-variance context per origin, using data up to and including the origin only."""
-    meta, ctx, eps = [], [], []
+    """Log-variance and return contexts per origin, from data up to and including the origin."""
+    meta, ctx, rets, eps = [], [], [], []
     for (asset, proxy), g in series.groupby(["asset", "proxy"], sort=False):
         v = g["var"].to_numpy(dtype=np.float64)
+        r = g["ret"].to_numpy(dtype=np.float64) if "ret" in g else np.full(len(g), np.nan)
         pos = pd.Series(np.arange(len(g)), index=pd.DatetimeIndex(g["date"]))
         o = origins[(origins.asset == asset) & (origins.proxy == proxy)]["origin"]
         for origin, i in zip(o, pos.loc[pd.DatetimeIndex(o)].to_numpy()):
@@ -72,8 +81,9 @@ def build_contexts(series: pd.DataFrame, origins: pd.DataFrame):
             e = 0.01 * window.mean()  # keeps log finite on zero-variance days; past data only
             meta.append((asset, proxy, origin))
             ctx.append(np.log(window + e).astype(np.float32))
+            rets.append((100 * r[max(0, i - CONTEXT + 1) : i + 1]).astype(np.float32))  # in %
             eps.append(e)
-    return pd.DataFrame(meta, columns=["asset", "proxy", "origin"]), ctx, np.array(eps)
+    return pd.DataFrame(meta, columns=["asset", "proxy", "origin"]), ctx, rets, np.array(eps)
 
 
 def to_cumulative_variance(deciles: np.ndarray, eps: np.ndarray) -> np.ndarray:
@@ -98,7 +108,7 @@ def run_naive(ctx):
     return np.repeat(d[:, None, :], H, axis=1)
 
 
-def run_chronos(name, ctx):
+def run_chronos(name, ctx, rets=None):
     import torch
     from chronos import BaseChronosPipeline
 
@@ -106,14 +116,18 @@ def run_chronos(name, ctx):
     pipe = BaseChronosPipeline.from_pretrained(repo, revision=rev, device_map="cuda",
                                                dtype=torch.float32)
     kwargs = {}
-    if name != "chronos_bolt_base":
+    if not name.startswith("chronos_bolt"):
         # No look-ahead: a batch holds contexts of the same series at later origins, so
         # cross-learning (on by default in Chronos-3) would let a forecast see the future.
         # context_length stops the pipeline from padding every series to its maximum.
         kwargs = {"cross_learning": False, "context_length": CONTEXT}
     out = []
     for i in range(0, len(ctx), CHUNK):
-        batch = [torch.from_numpy(c) for c in ctx[i : i + CHUNK]]
+        if rets is None:
+            batch = [torch.from_numpy(c) for c in ctx[i : i + CHUNK]]
+        else:  # the target with the return as a past-only covariate (its future is unknown)
+            batch = [{"target": c, "past_covariates": {"ret": r}}
+                     for c, r in zip(ctx[i : i + CHUNK], rets[i : i + CHUNK])]
         q, _ = pipe.predict_quantiles(batch, prediction_length=H, quantile_levels=DECILES,
                                       **kwargs)
         if isinstance(q, list):  # Chronos-2/3: one (n_variates, H, Q) tensor per series
@@ -141,9 +155,13 @@ def run_timesfm(name, ctx):
     return q[..., 1:10]
 
 
-def runner(name):
+def runner(name, rets):
     if name == "naive_dryrun":
         return lambda ctx: run_naive(ctx)
+    if name.endswith("_ret"):
+        if np.isnan(np.concatenate(rets)).any():
+            raise ValueError("series.parquet has no usable 'ret' column: re-run fmbench.export")
+        return lambda ctx: run_chronos(name, ctx, rets)
     if name.startswith("chronos"):
         return lambda ctx: run_chronos(name, ctx)
     return lambda ctx: run_timesfm(name, ctx)
@@ -167,8 +185,8 @@ def main() -> None:
         out_dir = Path("/kaggle/working")
     elif Path("/content").exists() and not dry:  # Google Colab
         out_dir = Path("/content/output")
-    else:
-        out_dir = Path(__file__).resolve().parent / "output"
+    else:  # a dry run never writes next to real outputs, which fm_postprocess reads
+        out_dir = Path(__file__).resolve().parent / ("output_dryrun" if dry else "output")
     out_dir.mkdir(exist_ok=True)
     if not dry:
         subprocess.run([sys.executable, "-m", "pip", "install", "-q",
@@ -181,12 +199,21 @@ def main() -> None:
         keep = series[["asset", "proxy"]].drop_duplicates().head(2)
         series = series.merge(keep)
         origins = origins.merge(keep)
-    meta, ctx, eps = build_contexts(series, origins)
+    meta, ctx, rets, eps = build_contexts(series, origins)
+    # Optional: --limit=N keeps N contexts spread over all series, for a quick smoke test.
+    # Its output goes to a separate folder, so it can never be mistaken for a full run.
+    limit = next((int(a.split("=", 1)[1]) for a in sys.argv if a.startswith("--limit=")), None)
+    if limit:
+        keep = np.linspace(0, len(ctx) - 1, limit).astype(int)
+        meta, eps = meta.iloc[keep].reset_index(drop=True), eps[keep]
+        ctx, rets = [ctx[k] for k in keep], [rets[k] for k in keep]
+        out_dir = out_dir.with_name(out_dir.name + "_smoke")
+        out_dir.mkdir(exist_ok=True)
     print(f"{len(ctx)} contexts from {series[['asset', 'proxy']].drop_duplicates().shape[0]} series")
 
     # Optional: --models a,b runs only those models (e.g. to retry one that was cut short).
     chosen = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--models=")), None)
-    names = chosen.split(",") if chosen else list(MODELS)
+    names = chosen.split(",") if chosen else DEFAULT
     if unknown := set(names) - set(MODELS):
         raise SystemExit(f"unknown models: {sorted(unknown)}; choose from {list(MODELS)}")
     log_path = out_dir / "run_log.json"
@@ -194,7 +221,7 @@ def main() -> None:
     for name in (["naive_dryrun"] if dry else names):
         t0 = time.time()
         try:
-            deciles = runner(name)(ctx)
+            deciles = runner(name, rets)(ctx)
             if deciles.shape != (len(ctx), H, len(DECILES)):
                 raise ValueError(f"{name}: unexpected decile shape {deciles.shape}")
             var = to_cumulative_variance(deciles, eps)

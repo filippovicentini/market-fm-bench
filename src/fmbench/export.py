@@ -21,8 +21,9 @@ def main() -> None:
     for asset in UNIVERSE:
         for proxy in proxies_for(asset):
             ret, var = series_for(asset, proxy)
-            series.append(pd.DataFrame({"asset": asset, "proxy": proxy,
-                                        "date": var.index, "var": var.to_numpy()}))
+            # ret: the day's log return, a past covariate for the *_ret foundation-model runs
+            series.append(pd.DataFrame({"asset": asset, "proxy": proxy, "date": var.index,
+                                        "var": var.to_numpy(), "ret": ret.to_numpy()}))
             # every origin after the warm-up, also before ORIGIN_START: the early ones only
             # calibrate the foundation-model forecasts and are never scored
             origins.append(pd.DataFrame({"asset": asset, "proxy": proxy,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 from pathlib import Path
 
 import matplotlib
@@ -20,7 +21,7 @@ OUT = Path(__file__).resolve().parents[2] / "results" / "figures"
 
 # Reference palette (dataviz skill), light mode. Slots in fixed order.
 INK, INK2, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
-SLOT = ["#257de0", "#f47230", "#00b894"]
+SLOT = ["#257de0", "#f47230", "#00b894", "#8e5bd9"]
 NEUTRAL = "#c2c2c2"
 DIVERGING = LinearSegmentedColormap.from_list(
     "blue_gray_red", ["#1b64be", "#84b9f3", "#efefef", "#f4a3a3", "#c42f30"]
@@ -32,7 +33,14 @@ MODEL_LABEL = {
     "garch": "GARCH",
     "gjr_garch": "GJR-GARCH",
     "har": "HAR",
+    # foundation models, zero-shot, after the past-only scale calibration (fm_postprocess)
+    "chronos_bolt_base_cal": "Chronos-Bolt",
+    "chronos_2_cal": "Chronos-2",
+    "chronos_3_base_cal": "Chronos-3",
+    "timesfm_2p5_cal": "TimesFM 2.5",
 }
+CLASSICAL = ["ewma", "garch", "gjr_garch", "har"]
+FOUNDATION = ["chronos_bolt_base_cal", "chronos_2_cal", "chronos_3_base_cal", "timesfm_2p5_cal"]
 ASSET_LABEL = {k: v.replace("iShares ", "").replace("Xtrackers ", "") for k, v in UNIVERSE.items()}
 ANN = np.sqrt(252)
 
@@ -65,7 +73,8 @@ plt.rcParams.update(
 
 def november_shock(df: pd.DataFrame, asset: str = "^IXIC") -> Path:
     """Realized daily volatility vs one-day-ahead forecasts around the November 2026 shock."""
-    models = ["historical", "har", "gjr_garch"]  # slow, average-based, asymmetric
+    # slow, average-based, asymmetric, and the foundation model with the best 1-day record
+    models = ["historical", "har", "gjr_garch", "chronos_3_base_cal"]
     start, end = pd.Timestamp("2026-10-01"), pd.Timestamp("2026-12-04")
     ret, proxy = series_for(asset, "gk")
     realized = np.sqrt(proxy.loc[start:end]) * ANN * 100
@@ -77,20 +86,20 @@ def november_shock(df: pd.DataFrame, asset: str = "^IXIC") -> Path:
     ax.scatter(abs_ret.index, abs_ret, s=22, facecolors="white", edgecolors=INK2, linewidths=1.2,
                zorder=3, label="Realized, |close-to-close return|")
     gk = df[(df.asset == asset) & (df.proxy == "gk") & (df.horizon == 1)]
+    ends = []
     for color, m in zip(SLOT, models):
         g = gk[gk.model == m].set_index("origin")["var"]
         # a forecast made at origin t is for day t+1: plot it on the day it forecasts
         f = (np.sqrt(g) * ANN * 100).shift(1).loc[start:end]
         ax.plot(f.index, f, color=color, lw=2, label=MODEL_LABEL[m])
-        ax.annotate(
-            MODEL_LABEL[m].split(" (")[0],
-            (f.index[-1], f.iloc[-1]),
-            xytext=(6, 0),
-            textcoords="offset points",
-            va="center",
-            color=INK,
-            fontsize=9,
-        )
+        ends.append([f.iloc[-1], MODEL_LABEL[m].split(" (")[0], f.index[-1]])
+    # end-of-line labels, pushed apart so close lines do not print on top of each other
+    ends.sort()
+    for lo, hi in itertools.pairwise(ends):
+        hi[0] = max(hi[0], lo[0] + 6)
+    for y, text, x in ends:
+        ax.annotate(text, (x, y), xytext=(6, 0), textcoords="offset points", va="center",
+                    color=INK, fontsize=9)
     # event notes sit to the left of the bar they describe, clear of the forecast lines
     for day, text, y in [("2026-11-05", "5 Nov: AI sell-off", 62), ("2026-11-23", "20–23 Nov: whipsaw", 112)]:
         ax.annotate(text, (pd.Timestamp(day), y), xytext=(-10, 0), textcoords="offset points",
@@ -125,10 +134,10 @@ def loss_heatmap(df: pd.DataFrame, which: str = "primary") -> Path:
         # which would leave only 2-4 origins in the month.
         ("November 2026 shock, 5 days ahead", loss_table(df, 5, "2026-11-01", "2026-11-30")),
     ]
-    models = ["ewma", "garch", "gjr_garch", "har"]
+    models = CLASSICAL + FOUNDATION
     assets = list(UNIVERSE)
     norm = LogNorm(vmin=1 / 8, vmax=8)
-    fig, axes = plt.subplots(1, 2, figsize=(11, 4.6), sharey=True)
+    fig, axes = plt.subplots(1, 2, figsize=(17, 4.8), sharey=True)
     for ax, (title, t) in zip(axes, panels):
         rel = t[models].div(t["historical"], axis=0).reindex(assets)
         ax.imshow(rel.to_numpy(), cmap=DIVERGING, norm=norm, aspect="auto")
@@ -143,7 +152,9 @@ def loss_heatmap(df: pd.DataFrame, which: str = "primary") -> Path:
                 ax.text(j, i, f"{v:.2f}", ha="center", va="center", fontsize=9,
                         color="white" if dark else INK,
                         fontweight="bold" if m == best else "normal")
-        ax.set_xticks(range(len(models)), [MODEL_LABEL[m] for m in models])
+        ax.set_xticks(range(len(models)), [MODEL_LABEL[m] for m in models], rotation=30,
+                      ha="right", rotation_mode="anchor")
+        ax.axvline(len(CLASSICAL) - 0.5, color=INK, lw=1.5)  # classical | foundation
         ax.set_yticks(range(len(assets)), [ASSET_LABEL[a] for a in assets])
         ax.tick_params(length=0)
         ax.set_title(title, fontsize=11)
@@ -153,7 +164,8 @@ def loss_heatmap(df: pd.DataFrame, which: str = "primary") -> Path:
     fig.suptitle("Forecast loss relative to the naive benchmark (QLIKE ratio)",
                  x=0.01, ha="left", fontweight="bold", fontsize=12)
     fig.text(0.01, 0.92, "Below 1 (blue) beats the 1-month historical average; "
-             f"bold marks the best model per asset. {note}", color=INK2, fontsize=9)
+             f"bold marks the best model per asset. {note} Right of the line: foundation "
+             "models, zero-shot, rescaled on past data only.", color=INK2, fontsize=9)
     fig.tight_layout(rect=(0, 0, 1, 0.92))
     path = OUT / ("loss_heatmap.png" if which == "primary" else "loss_heatmap_cc.png")
     fig.savefig(path)

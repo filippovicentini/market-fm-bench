@@ -1,4 +1,4 @@
-"""Zero-shot volatility forecasts from time-series foundation models, on a Kaggle GPU.
+"""Zero-shot volatility forecasts from time-series foundation models, on a Kaggle or Colab GPU.
 
 Input  (Kaggle dataset): series.parquet  asset, proxy, date, var  (daily variance proxy)
                          origins.parquet asset, proxy, origin     (same origins as baselines)
@@ -51,6 +51,8 @@ MODELS = {
 
 
 def find_data() -> Path:
+    if (Path.cwd() / "series.parquet").exists():  # Colab: files uploaded next to the script
+        return Path.cwd()
     for root in (Path("/kaggle/input"), Path(__file__).resolve().parents[1] / "dataset"):
         hits = sorted(root.rglob("series.parquet")) if root.exists() else []
         if hits:
@@ -86,6 +88,10 @@ def to_cumulative_variance(deciles: np.ndarray, eps: np.ndarray) -> np.ndarray:
 # Each runner maps a list of 1-d float32 log-variance arrays to deciles of shape (N, H, 9).
 
 
+def progress(name, done, total):
+    print(f"  {name}: {done}/{total} contexts", flush=True)
+
+
 def run_naive(ctx):
     """Dry-run stand-in: next days' deciles are the empirical deciles of the last year."""
     d = np.stack([np.quantile(c[-250:], DECILES) for c in ctx])  # (N, 9)
@@ -113,6 +119,7 @@ def run_chronos(name, ctx):
         if isinstance(q, list):  # Chronos-2/3: one (n_variates, H, Q) tensor per series
             q = torch.stack([x[0] for x in q])
         out.append(q.float().cpu().numpy())
+        progress(name, i + len(batch), len(ctx))
     return np.concatenate(out)
 
 
@@ -129,6 +136,7 @@ def run_timesfm(name, ctx):
     for i in range(0, len(ctx), CHUNK):
         _, q = model.forecast(horizon=H, inputs=list(ctx[i : i + CHUNK]))
         out.append(np.asarray(q)[:, :H, :])
+        progress(name, min(i + CHUNK, len(ctx)), len(ctx))
     q = np.concatenate(out)  # (N, H, 10): index 0 is the mean head, 1..9 the deciles
     return q[..., 1:10]
 
@@ -155,8 +163,12 @@ def to_schema(meta: pd.DataFrame, var: np.ndarray, model: str) -> pd.DataFrame:
 
 def main() -> None:
     dry = "--dry-run" in sys.argv
-    out_dir = Path("/kaggle/working") if Path("/kaggle/working").exists() and not dry \
-        else Path(__file__).resolve().parent / "output"
+    if Path("/kaggle/working").exists() and not dry:
+        out_dir = Path("/kaggle/working")
+    elif Path("/content").exists() and not dry:  # Google Colab
+        out_dir = Path("/content/output")
+    else:
+        out_dir = Path(__file__).resolve().parent / "output"
     out_dir.mkdir(exist_ok=True)
     if not dry:
         subprocess.run([sys.executable, "-m", "pip", "install", "-q",
@@ -172,8 +184,14 @@ def main() -> None:
     meta, ctx, eps = build_contexts(series, origins)
     print(f"{len(ctx)} contexts from {series[['asset', 'proxy']].drop_duplicates().shape[0]} series")
 
-    log = {}
-    for name in (["naive_dryrun"] if dry else list(MODELS)):
+    # Optional: --models a,b runs only those models (e.g. to retry one that was cut short).
+    chosen = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--models=")), None)
+    names = chosen.split(",") if chosen else list(MODELS)
+    if unknown := set(names) - set(MODELS):
+        raise SystemExit(f"unknown models: {sorted(unknown)}; choose from {list(MODELS)}")
+    log_path = out_dir / "run_log.json"
+    log = json.loads(log_path.read_text()) if chosen and log_path.exists() else {}
+    for name in (["naive_dryrun"] if dry else names):
         t0 = time.time()
         try:
             deciles = runner(name)(ctx)

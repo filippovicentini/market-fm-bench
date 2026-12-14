@@ -66,7 +66,10 @@ def loss_table(df: pd.DataFrame, horizon: int, start=None, end=None) -> pd.DataF
     if end is not None:
         d = d[d["origin"] <= pd.Timestamp(end)]
     d = d.assign(loss=qlike(d["y"], d["var"]))
-    return d.pivot_table(index="asset", columns="model", values="loss", aggfunc="mean")
+    # Common sample: an origin counts only if every model has a forecast for it, so models
+    # with a calibration burn-in (fm_postprocess) are not scored on a shorter, easier window.
+    wide = d.pivot_table(index=["asset", "origin"], columns="model", values="loss")
+    return wide.dropna().groupby(level="asset").mean()
 
 
 def var_hits(df: pd.DataFrame, level: str = "q01") -> pd.Series:

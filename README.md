@@ -87,7 +87,9 @@ uv run python -m fmbench.baselines   # classical forecasts into forecasts/ (~15 
 
 - [x] Data download and targets
 - [x] Classical baselines (historical, EWMA, GARCH, GJR-GARCH, log-HAR)
-- [ ] Foundation-model notebooks (Kaggle)
+- [x] Foundation-model forecasts: Chronos-Bolt, Chronos-2, Chronos-3, TimesFM 2.5, zero-shot
+  (Kaggle kernel or `colab/run_fm_colab.ipynb` on a free Colab T4)
+- [ ] Scoring each foundation model after its training-data cutoff
 - [x] Evaluation and statistical tests (QLIKE, VaR breaches, Diebold–Mariano, Model Confidence Set)
 - [ ] Volatility-targeting backtest
 - [ ] Write-up

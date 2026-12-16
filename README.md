@@ -112,7 +112,9 @@ uv run python -m fmbench.backtest        # volatility targeting into results/tab
 ## Results so far
 
 Volatility, scored with QLIKE; "best" means the Model Confidence Set at 10%, on both proxies
-(`results/tables/mcs_robust.csv`).
+(`results/tables/mcs_robust.csv`). Which models make the set depends on which models are in
+the comparison: the shares below are with all 29 forecasts compared, and they move by a
+few points each time a model is added.
 
 - **Equity indices, 1 day, zero-shot: GJR-GARCH.** Among the classical and zero-shot models
   it is often the only one in the set on the S&P 500, Nasdaq, Euro Stoxx 50, FTSE MIB and
@@ -140,8 +142,9 @@ Volatility, scored with QLIKE; "best" means the Model Confidence Set at 10%, on 
   best of its single models in each series (median loss ratio 0.997 over 2018–2026),
   without knowing in advance which one that is. At 1 day it is in the Model Confidence Set
   in 77% of asset-proxy cases over 2018–2026 (85% over 2023–2026), against 77% (62%) for
-  Chronos-3 + return, 62% (54%) for GJR-GARCH and 38% (46%) for `lhar`. The classical-only control (`lhar` + GJR-GARCH) is in it in 46% and
-  loses 1–2% to the best single model: the foundation model adds errors the classical
+  Chronos-3 + return, 62% (54%) for GJR-GARCH and 38% (46%) for `lhar`. The classical-only
+  control (`lhar` + GJR-GARCH) is in it in 54% (54%) and loses 1–2% to the best single
+  model: the foundation model adds errors the classical
   models do not share. At 5 and 22 days the pairs with Chronos-3 lose to `lhar` alone.
 - **Fine-tuning fixes the weak assets, but does not beat the classical models.** Chronos-2
   + return, fine-tuned once a year on the 13 series up to 31 December and used for the
@@ -154,8 +157,8 @@ Volatility, scored with QLIKE; "best" means the Model Confidence Set at 10%, on 
   it is a tie at 1 day: within 4% of `lhar` on 12 of 13 series, and 4–7% behind Chronos-3 +
   return on the indices on Garman–Klass. At 5 and 22 days `lhar` stays ahead by 9–27%. On the unseen
   window it keeps its gain over zero-shot Chronos-2 (median ratio 0.97–0.99 at 1 day).
-  Its share of 1-day cases in the Model Confidence Set is 62% over 2018–2026 and 92% over
-  2023–2026, the highest of any model in that window.
+  Its share of 1-day cases in the Model Confidence Set is 46% over 2018–2026 and 77% over
+  2023–2026.
 - **A tenfold learning rate overfits.** The same run with learning rate 1e-5
   (`chronos_2_ret_ft_lr1e5_cal`, a sensitivity check chosen after the run above was
   scored) drives the training loss much lower (from about 3.0 to 2.2–2.6 in each year's
@@ -166,6 +169,20 @@ Volatility, scored with QLIKE; "best" means the Model Confidence Set at 10%, on 
   sees the least data, and the final training loss rises year by year as the data grow:
   with 11–13 series the model memorizes its training windows. A gentle fine-tune is the
   useful one here.
+- **Fine-tuned plus `lhar`: the most reliable forecast at every horizon, but not more
+  accurate than the best single model.** The equal-weight average of the fine-tuned
+  Chronos-2 + return and `lhar` (`combo_ft_lhar`) beats both of its parts at 1 day (median
+  loss 2% below the fine-tuned model and 1.4% below `lhar` over 2018–2026, lower than
+  `lhar` in 85% of cases), and beats the fine-tuned model at 5 and 22 days in every case.
+  It is in the Model Confidence Set in 85% of cases at 1 day, 100% at 5 days and 92% at 22
+  days, in both 2018–2026 and 2023–2026, the only model at 85% or more at every horizon
+  in both windows. Unlike the Chronos-3 pair, it does not lose to `lhar` at 5 days
+  (ratio 1.00); at 22 days `lhar` alone is still 2–5% better. Against the best single model
+  in each series, picked after the fact, it is within 1% at 1 and 5 days (2018–2026 and
+  2023–2026; up to 3% behind on the unseen window): no accuracy
+  gain over the old Chronos-3 + return pair either (ratio 1.004 at 1 day). Two foundation
+  models together (`combo_ft_c3ret`) are worse at 5 and 22 days (4–27% behind the best
+  single model): their errors are too alike to cancel.
 - **No economic edge in volatility targeting.** Each evening the position is set to target
   / forecast volatility (cap 2x, 5 bp per unit of turnover, close-to-close forecasts,
   `results/tables/vol_targeting.csv`). GARCH and GJR-GARCH keep realized volatility

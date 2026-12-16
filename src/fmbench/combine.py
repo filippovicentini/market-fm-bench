@@ -18,6 +18,10 @@ COMBOS = {
     "combo_c3ret_lhar": ("chronos_3_base_ret_cal", "lhar"),
     "combo_c3ret_gjr": ("chronos_3_base_ret_cal", "gjr_garch"),
     "combo_lhar_gjr": ("lhar", "gjr_garch"),  # control: classical only
+    # the fine-tuned Chronos-2 + return (from 2017 only: earlier origins drop out)
+    "combo_ft_lhar": ("chronos_2_ret_ft_cal", "lhar"),
+    "combo_ft_gjr": ("chronos_2_ret_ft_cal", "gjr_garch"),
+    "combo_ft_c3ret": ("chronos_2_ret_ft_cal", "chronos_3_base_ret_cal"),  # two foundation models
 }
 
 

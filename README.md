@@ -188,8 +188,9 @@ few points each time a model is added.
 - **No regime where the foundation models win; at long horizons they lose in turbulence.**
   Origins are split by what is known on the day: the last month's volatility in terciles
   (calm, normal, turbulent) and whether the last week is above it (rising) or below
-  (falling) (`results/tables/regimes.csv`, 2018–2026, against `lhar`). At 1 day every
-  model is within 3% of `lhar` in every regime. Chronos-3 + return and the fine-tuned
+  (falling) (`results/tables/regimes.csv`, 2018–2026, against `lhar`). At 1 day Chronos-3 +
+  return, the fine-tuned Chronos-2 + return and GJR-GARCH are within 4% of `lhar` in every
+  regime. Chronos-3 + return and the fine-tuned
   Chronos-2 + return do slightly better when volatility is falling (median ratio 0.99) and
   slightly worse when it is rising (1.02–1.03, lower than `lhar` in 1 of 13 series for the
   fine-tuned model): they follow a rise a little late. At 22 days from a turbulent origin

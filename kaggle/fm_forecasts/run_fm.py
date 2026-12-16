@@ -63,7 +63,8 @@ MODELS["chronos_3_base_ret"] = MODELS["chronos_3_base"]
 MODELS["chronos_2_ret_ft"] = MODELS["chronos_2"]
 MODELS["chronos_2_ft"] = MODELS["chronos_2"]
 FT_YEARS = range(2017, 2027)
-FT_STEPS = 1000  # the library default
+FT_STEPS = 1000  # the library defaults
+FT_BATCH = 256
 # Run by default: the zero-shot set. The *_ret variants are asked for with --models=.
 DEFAULT = ["chronos_bolt_base", "chronos_2", "chronos_3_base", "timesfm_2p5"]
 
@@ -191,7 +192,7 @@ def training_inputs(series: pd.DataFrame, cutoff: pd.Timestamp, with_ret: bool) 
     return inputs
 
 
-def run_finetuned(name, meta, ctx, rets, series, steps):
+def run_finetuned(name, meta, ctx, rets, series, steps, batch):
     """One fine-tuned model per year, each forecasting only that year's origins."""
     import shutil
 
@@ -213,7 +214,7 @@ def run_finetuned(name, meta, ctx, rets, series, steps):
         train = training_inputs(series, pd.Timestamp(f"{year}-01-01"), with_ret)
         ckpt = Path("/tmp/ft") / f"{name}_{year}"
         pipe = base.fit(train, prediction_length=H, context_length=CONTEXT, num_steps=steps,
-                        output_dir=ckpt, remove_printer_callback=True)
+                        batch_size=batch, output_dir=ckpt, remove_printer_callback=True)
         fit_s = time.time() - t0
         out[idx] = predict_chronos(pipe, f"{name} {year}", [ctx[i] for i in idx],
                                    [rets[i] for i in idx] if with_ret else None)
@@ -291,6 +292,9 @@ def main() -> None:
     # Optional: --ft-steps=N shortens fine-tuning, for a smoke test with --limit.
     steps = next((int(a.split("=", 1)[1]) for a in sys.argv if a.startswith("--ft-steps=")),
                  FT_STEPS)
+    # Optional: --ft-batch=N shrinks the fine-tuning batch, for a smoke test on a CPU.
+    batch = next((int(a.split("=", 1)[1]) for a in sys.argv if a.startswith("--ft-batch=")),
+                 FT_BATCH)
     for name in (["naive_dryrun"] if dry else names):
         t0 = time.time()
         try:
@@ -299,7 +303,7 @@ def main() -> None:
                 keep = np.flatnonzero(pd.DatetimeIndex(meta["origin"]).year >= FT_YEARS[0])
                 m, e = meta.iloc[keep].reset_index(drop=True), eps[keep]
                 c, r = [ctx[k] for k in keep], [rets[k] for k in keep]
-                deciles = run_finetuned(name, m, c, r, series, steps)
+                deciles = run_finetuned(name, m, c, r, series, steps, batch)
             else:
                 deciles = runner(name, r)(c)
             if deciles.shape != (len(c), H, len(DECILES)):

@@ -81,14 +81,19 @@ def proxy_scale(ret: pd.Series, proxy: pd.Series, until: pd.Timestamp) -> float:
     return float(p.mean() / (r**2).mean())
 
 
-def origins_for(index: pd.DatetimeIndex) -> pd.DatetimeIndex:
-    """Forecast origins: from ORIGIN_START, and only after MIN_HISTORY clean days."""
-    return index[MIN_HISTORY:][index[MIN_HISTORY:] >= ORIGIN_START]
+def origins_for(index: pd.DatetimeIndex, start: str | None = ORIGIN_START) -> pd.DatetimeIndex:
+    """Forecast origins: from `start`, and only after MIN_HISTORY clean days.
+
+    start=None gives every origin after the warm-up, as the foundation-model runs get:
+    the ones before ORIGIN_START only feed the past-only calibration and are not scored.
+    """
+    origins = index[MIN_HISTORY:]
+    return origins if start is None else origins[origins >= start]
 
 
-def blocks(index: pd.DatetimeIndex) -> list[pd.DatetimeIndex]:
+def blocks(index: pd.DatetimeIndex, start: str | None = ORIGIN_START) -> list[pd.DatetimeIndex]:
     """Forecast origins split into refit blocks."""
-    origins = origins_for(index)
+    origins = origins_for(index, start)
     return [origins[i : i + REFIT_EVERY] for i in range(0, len(origins), REFIT_EVERY)]
 
 
@@ -136,14 +141,15 @@ def ewma(asset: str, ret: pd.Series, proxy: pd.Series, lam: float = 0.94) -> pd.
     return frame(asset, "ewma", pd.concat(var_parts), pd.concat(q_parts))
 
 
-def garch(asset: str, ret: pd.Series, proxy: pd.Series, gjr: bool = False) -> pd.DataFrame:
+def garch(asset: str, ret: pd.Series, proxy: pd.Series, gjr: bool = False,
+          start: str | None = ORIGIN_START) -> pd.DataFrame:
     """GARCH(1,1) or GJR-GARCH(1,1,1) with Student-t innovations, refitted each block."""
     y = ret * 100  # arch is numerically happier in percent
     am = arch_model(y, mean="Constant", vol="GARCH", p=1, o=int(gjr), q=1, dist="t")
     hmax = max(HORIZONS)
     var_parts, q_parts = [], []
     good = None
-    for b in blocks(ret.index):
+    for b in blocks(ret.index, start):
         # last_obs is exclusive: fit on everything up to and including the block's first origin
         nxt = y.index[y.index.get_loc(b[0]) + 1] if b[0] != y.index[-1] else None
         fit = am.fit(last_obs=nxt, disp="off", show_warning=False)
@@ -179,11 +185,30 @@ def valid_garch(params: pd.Series, convergence_flag: int) -> bool:
     )
 
 
-def har(asset: str, ret: pd.Series, proxy: pd.Series) -> pd.DataFrame:
+def gjr_garch_cal(asset: str, ret: pd.Series, proxy: pd.Series) -> pd.DataFrame:
+    """GJR-GARCH with the foundation models' calibration in place of the fixed proxy ratio.
+
+    A fairness check: the `_cal` foundation models are rescaled every day by a past-only,
+    QLIKE-optimal factor per horizon (fm_postprocess.calibrate). Here GJR-GARCH gets the
+    same factor, computed the same way from origins before ORIGIN_START on.
+    """
+    from fmbench.fm_postprocess import calibrate
+    from fmbench.targets import forward_sum
+
+    df = garch(asset, ret, proxy, gjr=True, start=None)
+    for h, g in df.groupby("horizon"):
+        df.loc[g.index, "var"] = g["var"] * calibrate(g, forward_sum(proxy, h), h)
+    df = df[df["origin"] >= pd.Timestamp(ORIGIN_START)].reset_index(drop=True)
+    return df.assign(model="gjr_garch_cal")
+
+
+def har(asset: str, ret: pd.Series, proxy: pd.Series, leverage: bool = False) -> pd.DataFrame:
     """HAR (Corsi, 2009): future variance regressed on daily, weekly and monthly averages.
 
     Fitted by OLS directly on the proxy, one regression per horizon. At refit date b only
     origins whose target window ended by b are used, so no future proxy leaks in.
+    leverage=True adds the daily, weekly and monthly averages of negative returns (LHAR,
+    Corsi & Renò, 2012): the one model that sees both the proxy and the sign of returns.
     """
     raw = pd.DataFrame({"d": proxy, "w": proxy.rolling(5).mean(), "m": proxy.rolling(22).mean()})
     targets = {h: proxy[::-1].rolling(h).sum()[::-1].shift(-1) for h in HORIZONS}  # t+1 … t+h
@@ -194,6 +219,9 @@ def har(asset: str, ret: pd.Series, proxy: pd.Series) -> pd.DataFrame:
         # eps keeps log() finite on days with zero proxy (unchanged closes); past data only.
         eps = 0.01 * proxy.iloc[: pos + 1].mean()
         x = np.log(raw + eps)
+        if leverage:
+            neg = 100 * ret.clip(upper=0)  # in percent, like the log-variance regressors' scale
+            x = x.assign(nd=neg, nw=neg.rolling(5).mean(), nm=neg.rolling(22).mean())
         x.insert(0, "const", 1.0)
         preds = {}
         for h in HORIZONS:
@@ -205,7 +233,7 @@ def har(asset: str, ret: pd.Series, proxy: pd.Series) -> pd.DataFrame:
             # back to levels with the lognormal mean correction, exp(mu + s2 / 2)
             preds[h] = np.exp(x.loc[b].to_numpy() @ beta + s2 / 2)
         var_parts.append(pd.DataFrame(preds, index=b))
-    return frame(asset, "har", pd.concat(var_parts))
+    return frame(asset, "lhar" if leverage else "har", pd.concat(var_parts))
 
 
 MODELS = {
@@ -214,6 +242,9 @@ MODELS = {
     "garch": garch,
     "gjr_garch": lambda a, r, p: garch(a, r, p, gjr=True),
     "har": har,
+    # fairness checks against the foundation models (see their docstrings)
+    "gjr_garch_cal": gjr_garch_cal,
+    "lhar": lambda a, r, p: har(a, r, p, leverage=True),
 }
 
 

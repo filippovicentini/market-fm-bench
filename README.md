@@ -117,12 +117,20 @@ Volatility, scored with QLIKE; "best" means the Model Confidence Set at 10%, on 
 - **Give the foundation model the return, and it catches up.** Chronos-3 with the daily return
   as a past-only covariate (`chronos_3_base_ret_cal`) lowers its 1-day QLIKE on the equity
   indices by 3–4% on the close-to-close proxy and 6–8% on Garman–Klass over 2018–2026.
-  Against GJR-GARCH it then ties on close-to-close (loss ratio 1.00–1.01) and wins on
-  Garman–Klass (0.83–0.92). It is the only model in the set on both proxies for the S&P 500,
-  Nasdaq, Euro Stoxx 50 and FTSE MIB over 2018–2026; over 2023–2026 it is alone on the S&P
-  500 and FTSE MIB and shares the set with others on the Nasdaq and Euro Stoxx 50. SWDA still favours GJR-GARCH. Where the leverage effect is weak
-  or absent (Bitcoin, the bond and emerging-market ETFs) the covariate does not help, as
-  the hypothesis predicts. Chronos-2 gains less from the same covariate.
+  Where the leverage effect is weak or absent (Bitcoin, the bond and emerging-market ETFs)
+  the covariate does not help, as the hypothesis predicts. Chronos-2 gains less.
+- **With the same information, a tie, not a win.** Against GJR-GARCH, Chronos-3 + return ties
+  on close-to-close and wins on Garman–Klass (loss ratio 0.83–0.92), but GJR-GARCH sees
+  returns only, not the daily range. A fairness check gives the classical side the same
+  inputs and the same calibration:
+  - `lhar`, log-HAR with leverage (Corsi & Renò, 2012), fitted on the proxy and the sign of
+    past returns, like Chronos-3 + return. At 1 day the two are within ±4% of each other
+    on every index and proxy, and share the set on the S&P 500 and Nasdaq. Chronos-3 +
+    return is alone in it only on the Euro Stoxx 50 (2018–2026) and the FTSE MIB
+    (2023–2026). At 5 and 22 days `lhar` and GJR-GARCH are ahead.
+  - `gjr_garch_cal`, GJR-GARCH rescaled by the foundation models' own past-only calibration
+    in place of its fixed return-to-proxy ratio. It changes the 1-day loss by under 1% on
+    most series: calibration was not what separated the models.
 - **Bitcoin: calibrated foundation models.** Chronos-3 and TimesFM 2.5 lead at 1 day.
 - **Longer horizons and recent years: no clear winner.** At 5 and 22 days, and over
   2023–2026, the set widens and calibrated foundation models are usually in it.
@@ -136,11 +144,12 @@ Volatility, scored with QLIKE; "best" means the Model Confidence Set at 10%, on 
 ## Status
 
 - [x] Data download and targets
-- [x] Classical baselines (historical, EWMA, GARCH, GJR-GARCH, log-HAR)
+- [x] Classical baselines (historical, EWMA, GARCH, GJR-GARCH, log-HAR, log-HAR with leverage)
 - [x] Foundation-model forecasts: Chronos-Bolt, Chronos-2, Chronos-3, TimesFM 2.5, zero-shot
 - [x] Scoring on the window no foundation model can have seen (November 2025 onward)
 - [x] Evaluation and statistical tests (QLIKE, VaR breaches, Diebold–Mariano, Model Confidence Set)
 - [x] Chronos-2 and Chronos-3 with the daily return as a past-only covariate
+- [x] Fairness check: classical models with the same inputs and calibration
 - [ ] Volatility-targeting backtest
 - [ ] Write-up
 

@@ -124,8 +124,8 @@ Volatility, scored with QLIKE; "best" means the Model Confidence Set at 10%, on 
   returns only, not the daily range. A fairness check gives the classical side the same
   inputs and the same calibration:
   - `lhar`, log-HAR with leverage (Corsi & Renò, 2012), fitted on the proxy and the sign of
-    past returns, like Chronos-3 + return. At 1 day the two are within ±4% of each other
-    on every index and proxy, and share the set on the S&P 500 and Nasdaq. Chronos-3 +
+    past returns, like Chronos-3 + return. At 1 day the two are within 4% of each other
+    on every index and proxy over 2018–2026 (within 6% over 2023–2026), and share the set on the S&P 500 and Nasdaq. Chronos-3 +
     return is alone in it only on the Euro Stoxx 50 (2018–2026) and the FTSE MIB
     (2023–2026). At 5 and 22 days `lhar` and GJR-GARCH are ahead.
   - `gjr_garch_cal`, GJR-GARCH rescaled by the foundation models' own past-only calibration

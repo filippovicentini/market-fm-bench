@@ -15,6 +15,14 @@ rejected: the log of a squared return has a long left tail, and the fit overstat
 mean about threefold. The decile average misses the extreme tails; that bias is stable
 and is removed later by calibration on past data (fmbench.fm_postprocess).
 
+The *_ft variants are fine-tuned, not zero-shot (Chronos-2 only: chronos-forecasting 3.0.0
+cannot fine-tune Chronos-3). Every 1 January from FT_YEARS[0] on, a copy of the base model
+is fine-tuned on all series truncated at that date, then forecasts that year's origins
+only, so no forecast comes from a model that saw its target. Earlier origins are dropped.
+The first year only warms up the past-only calibration (fmbench.fm_postprocess) on
+out-of-sample forecasts. The library's default fine-tuning settings are used, so no
+setting is chosen on test data.
+
 Run locally with `--dry-run` to check the data path with a naive stand-in model:
 it needs only numpy and pandas.
 """
@@ -51,6 +59,11 @@ MODELS = {
 # Same checkpoints, with the daily return as a past covariate.
 MODELS["chronos_2_ret"] = MODELS["chronos_2"]
 MODELS["chronos_3_base_ret"] = MODELS["chronos_3_base"]
+# Fine-tuned each year on the data before it (see the module docstring).
+MODELS["chronos_2_ret_ft"] = MODELS["chronos_2"]
+MODELS["chronos_2_ft"] = MODELS["chronos_2"]
+FT_YEARS = range(2017, 2027)
+FT_STEPS = 1000  # the library default
 # Run by default: the zero-shot set. The *_ret variants are asked for with --models=.
 DEFAULT = ["chronos_bolt_base", "chronos_2", "chronos_3_base", "timesfm_2p5"]
 
@@ -115,6 +128,12 @@ def run_chronos(name, ctx, rets=None):
     repo, rev = MODELS[name]
     pipe = BaseChronosPipeline.from_pretrained(repo, revision=rev, device_map="cuda",
                                                dtype=torch.float32)
+    return predict_chronos(pipe, name, ctx, rets)
+
+
+def predict_chronos(pipe, name, ctx, rets=None):
+    import torch
+
     kwargs = {}
     if not name.startswith("chronos_bolt"):
         # No look-ahead: a batch holds contexts of the same series at later origins, so
@@ -153,6 +172,57 @@ def run_timesfm(name, ctx):
         progress(name, min(i + CHUNK, len(ctx)), len(ctx))
     q = np.concatenate(out)  # (N, H, 10): index 0 is the mean head, 1..9 the deciles
     return q[..., 1:10]
+
+
+def training_inputs(series: pd.DataFrame, cutoff: pd.Timestamp, with_ret: bool) -> list:
+    """Every series truncated before `cutoff`, transformed as the forecast contexts are."""
+    inputs = []
+    for _, g in series.groupby(["asset", "proxy"], sort=False):
+        g = g[pd.DatetimeIndex(g["date"]) < cutoff]
+        if len(g) < CONTEXT // 2 + H:
+            continue
+        v = g["var"].to_numpy(dtype=np.float64)
+        target = np.log(v + 0.01 * v.mean()).astype(np.float32)
+        if with_ret:
+            ret = (100 * g["ret"].to_numpy(dtype=np.float64)).astype(np.float32)
+            inputs.append({"target": target, "past_covariates": {"ret": ret}})
+        else:
+            inputs.append(target)
+    return inputs
+
+
+def run_finetuned(name, meta, ctx, rets, series, steps):
+    """One fine-tuned model per year, each forecasting only that year's origins."""
+    import shutil
+
+    import torch
+    from chronos import BaseChronosPipeline
+
+    repo, rev = MODELS[name]
+    device = "cuda" if torch.cuda.is_available() else "cpu"  # cpu: local smoke tests only
+    base = BaseChronosPipeline.from_pretrained(repo, revision=rev, device_map=device,
+                                               dtype=torch.float32)
+    with_ret = "_ret" in name
+    years = pd.DatetimeIndex(meta["origin"]).year.to_numpy()
+    out = np.full((len(ctx), H, len(DECILES)), np.nan, dtype=np.float32)
+    for year in FT_YEARS:
+        idx = np.flatnonzero(years == year)
+        if len(idx) == 0:
+            continue
+        t0 = time.time()
+        train = training_inputs(series, pd.Timestamp(f"{year}-01-01"), with_ret)
+        ckpt = Path("/tmp/ft") / f"{name}_{year}"
+        pipe = base.fit(train, prediction_length=H, context_length=CONTEXT, num_steps=steps,
+                        output_dir=ckpt, remove_printer_callback=True)
+        fit_s = time.time() - t0
+        out[idx] = predict_chronos(pipe, f"{name} {year}", [ctx[i] for i in idx],
+                                   [rets[i] for i in idx] if with_ret else None)
+        print(f"{name} {year}: {len(train)} series, fit {fit_s:.0f}s, "
+              f"{len(idx)} contexts in {time.time() - t0 - fit_s:.0f}s", flush=True)
+        del pipe
+        torch.cuda.empty_cache()
+        shutil.rmtree(ckpt, ignore_errors=True)
+    return out
 
 
 def runner(name, rets):
@@ -218,16 +288,26 @@ def main() -> None:
         raise SystemExit(f"unknown models: {sorted(unknown)}; choose from {list(MODELS)}")
     log_path = out_dir / "run_log.json"
     log = json.loads(log_path.read_text()) if chosen and log_path.exists() else {}
+    # Optional: --ft-steps=N shortens fine-tuning, for a smoke test with --limit.
+    steps = next((int(a.split("=", 1)[1]) for a in sys.argv if a.startswith("--ft-steps=")),
+                 FT_STEPS)
     for name in (["naive_dryrun"] if dry else names):
         t0 = time.time()
         try:
-            deciles = runner(name, rets)(ctx)
-            if deciles.shape != (len(ctx), H, len(DECILES)):
+            m, c, r, e = meta, ctx, rets, eps
+            if name.endswith("_ft"):  # origins before the first fine-tuned year are dropped
+                keep = np.flatnonzero(pd.DatetimeIndex(meta["origin"]).year >= FT_YEARS[0])
+                m, e = meta.iloc[keep].reset_index(drop=True), eps[keep]
+                c, r = [ctx[k] for k in keep], [rets[k] for k in keep]
+                deciles = run_finetuned(name, m, c, r, series, steps)
+            else:
+                deciles = runner(name, r)(c)
+            if deciles.shape != (len(c), H, len(DECILES)):
                 raise ValueError(f"{name}: unexpected decile shape {deciles.shape}")
-            var = to_cumulative_variance(deciles, eps)
+            var = to_cumulative_variance(deciles, e)
             if not np.isfinite(var).all() or (var <= 0).any():
                 raise ValueError(f"{name}: non-finite or non-positive variance forecasts")
-            to_schema(meta, var, name).to_parquet(out_dir / f"{name}.parquet", index=False)
+            to_schema(m, var, name).to_parquet(out_dir / f"{name}.parquet", index=False)
             log[name] = {"status": "ok", "seconds": round(time.time() - t0, 1), "rows": int(var.size)}
         except Exception:  # noqa: BLE001 - one failing model must not lose the others
             log[name] = {"status": "error", "seconds": round(time.time() - t0, 1),

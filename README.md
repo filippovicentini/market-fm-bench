@@ -73,6 +73,7 @@ src/fmbench/
   combine.py        equal-weight forecast combinations
   backtest.py       volatility-targeting backtest
   regimes.py        losses split by the volatility regime at the origin
+  november.py       case study: the November 2026 sell-off, phase by phase
   significance.py   Diebold–Mariano tests and Model Confidence Sets
   figures.py        figures in results/figures/
 colab/       notebook that runs the foundation models on a free Colab T4 GPU
@@ -109,6 +110,7 @@ uv run python -m fmbench.significance    # DM tests and MCS into results/tables/
 uv run python -m fmbench.figures         # results/figures/
 uv run python -m fmbench.backtest        # volatility targeting into results/tables/
 uv run python -m fmbench.regimes         # who wins in calm and turbulent markets
+uv run python -m fmbench.november        # the November 2026 sell-off
 ```
 
 ## Results so far
@@ -200,6 +202,18 @@ few points each time a model is added.
   that follows. The combination with `lhar` is the steadiest: lower than `lhar` alone at
   1 day in every regime (0.98–1.00) and never more than 4% behind it except at 22 days
   from turbulence (12%).
+- **November 2026: too low during the shock, too high after, for every model.** Over the
+  US sell-off of 5 November, the global fall of 20 November and the rebound of 23 November,
+  every model's median 1-day forecast variance (naive excepted) was 16–30% below the
+  realized one, then 24–44% above it once volatility fell back (`november.py`,
+  `results/figures/november_bias.png`; 9–25 days per phase, descriptive only). Zero-shot
+  Chronos-3 barely reacted the evening of a crash (+15% on the Nasdaq, Garman–Klass, 5
+  November, against +73% for GJR-GARCH) and lost 31% to `lhar` during the shock; with the
+  return it reacted as strongly as the classical models (+97%) and the gap fell to 9%.
+  After the shock Chronos-3 + return was the closest to the realized level and the
+  fine-tuned model overshot about as much as GJR-GARCH. The combination with `lhar` stayed within 1% of
+  `lhar` in every phase. On Bitcoin's 15% fall of 4 December the fine-tuned model lowered
+  its Garman–Klass forecast by 22% while every other model raised it.
 - **No economic edge in volatility targeting.** Each evening the position is set to target
   / forecast volatility (cap 2x, 5 bp per unit of turnover, close-to-close forecasts,
   `results/tables/vol_targeting.csv`). GARCH and GJR-GARCH keep realized volatility
@@ -234,6 +248,7 @@ few points each time a model is added.
 - [x] Equal-weight combinations of foundation and classical models
 - [x] Volatility-targeting backtest
 - [x] Losses by volatility regime at the origin
+- [x] Case study of the November 2026 sell-off
 - [x] Chronos-2 + return, fine-tuned year by year without look-ahead (learning rate 1e-6;
   1e-5 overfits)
 - [ ] Write-up: draft in [docs/writeup.md](docs/writeup.md); LoRA fine-tuning pending

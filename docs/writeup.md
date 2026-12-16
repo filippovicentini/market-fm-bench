@@ -318,6 +318,68 @@ foundation models do not lose ground to the classical ones, and every effect abo
 level these tests can detect, the zero-shot results are not explained by pretraining on
 the test data.
 
+### 9. Case study: the November 2026 sell-off
+
+November 2026 is the sharpest test in the sample, and it falls after every model's
+pretraining data. It came in three steps:
+
+- **5 November**, an AI-led sell-off in the US: the Nasdaq fell 5.7% and the S&P 500 4.5%,
+  the emerging-markets ETF 4.5%, while the Euro Stoxx 50 lost only 0.5%.
+- **20 November**, a global fall: the Nasdaq lost 5.4%, emerging markets 5.2%, the Euro
+  Stoxx 50 2.9%.
+- **23 November**, a whipsaw rebound: the Nasdaq gained 6.3%, emerging markets 6.8%.
+
+Then, for Bitcoin alone, a 15% fall on 4 December. The government bond ETF barely moved
+throughout.
+
+We split the 1-day forecasts into three phases set by the calendar of the events: before
+(1 October to 4 November), shock (5 to 24 November) and after (25 November to early
+December, the last data available). With 9–25 days per phase this is a description, not a
+test.
+
+![Forecast level against realized variance, by phase](../results/figures/november_bias.png)
+
+**Every model forecast too little during the shock and too much after it.** In the shock
+phase the median forecast variance of every model but the naive one was 16–30% below what
+was realized; after it, 24–44% above. That is what a fast shock does to any forecast built from the past. The
+differences are in how much, and in how quickly each model reacted.
+
+**Without the return, a foundation model barely reacts to a crash.** On the evening of 5
+November, zero-shot Chronos-3 raised its forecast for the Nasdaq's next-day volatility by
+15% on the Garman–Klass proxy, where the crash day looks mild (see the Setup section). GJR-GARCH raised it by 73%.
+With the return as an input, Chronos-3 raised it by 97%:
+
+| Evening of | Series | GJR-GARCH | Log-HAR | Chronos-3 | Chronos-3 + return | Fine-tuned |
+|---|---|---|---|---|---|---|
+| 5 Nov | Nasdaq, Garman–Klass | +73% | +70% | +15% | +97% | +88% |
+| 5 Nov | S&P 500, Garman–Klass | +153% | +101% | +25% | +105% | +76% |
+| 20 Nov | Euro Stoxx 50, Garman–Klass | +41% | +29% | +10% | +44% | +60% |
+| 4 Dec | Bitcoin, Garman–Klass | +51% | +61% | +40% | +91% | −22% |
+
+*Change in the forecast volatility for the next day, made the evening of the fall,
+against the one made the evening before (`results/tables/november_reactions.csv`).*
+
+As a result, zero-shot Chronos-3 had a 31% higher loss than log-HAR during the shock, the
+worst of the models apart from the naive one. The return covariate cut that gap to 9%, and
+fine-tuning to 8%. Over the same days GJR-GARCH lost 11% to log-HAR.
+
+**After the shock the ranking changes.** As volatility fell back, GJR-GARCH kept the
+highest forecasts (44% too high in the median) and lost 28% to log-HAR. Chronos-3 + return
+was the closest to the realized level and slightly better than log-HAR (loss ratio 0.97).
+At 1 day, then, Chronos-3 + return did not overshoot more than the classical models after
+this shock; the fine-tuned model overshot about as much as GJR-GARCH (42%). The overshoot found in section 6 is a 22-day effect,
+and two weeks of data after the shock are too few to see it.
+
+**The combination was the most even.** The average of the fine-tuned model and log-HAR
+stayed within 1% of log-HAR in every phase (0.99–1.01), as the full-sample results
+predict.
+
+**Bitcoin's fall on 4 December is a warning about fine-tuning.** After a 15% fall the
+fine-tuned model *lowered* its Garman–Klass forecast by 22% and left its close-to-close
+forecast unchanged, while every other model raised both. One event proves little, but it is the
+kind of behaviour a fine-tune on 13 series, 11 of them far calmer than Bitcoin, can
+produce.
+
 ## What this means
 
 - **For forecasting volatility today,** a well-specified log-HAR with leverage, or

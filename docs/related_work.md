@@ -55,7 +55,7 @@ against the full text before citing it in the write-up.
 | Past returns as a covariate | none of the above | done (`*_ret`): Chronos-3 catches up with GJR-GARCH on equity indices at 1 day, and ties with log-HAR with leverage, which has the same inputs |
 | Equal-weight combination of a foundation model and an econometric model | Brini (TTM + Log-HAR in the MCS for 98–100% of assets) | done (`combine.py`): at 1 day as good as the best single model and most often in the MCS; worse at 5 and 22 days |
 | More models: TTM first, then Sundial, Moirai 2.0 | Brini | **to try**: TTM is small and fast |
-| Incremental fine-tuning | Goel et al. | done for Chronos-2 + return (`*_ft`, refit each January on data up to then): fixes the miscalibrated bond and emerging-market series, 2–4% better than zero-shot on the indices, still a tie with log-HAR at 1 day and behind it at 5 and 22 days. Chronos-3 cannot be fine-tuned yet (`fit` not implemented in chronos-forecasting 3.0.0); a higher learning rate is untested |
+| Incremental fine-tuning | Goel et al. | done for Chronos-2 + return (`*_ft`, refit each January on data up to then): fixes the miscalibrated bond and emerging-market series, 2–4% better than zero-shot on the indices, still a tie with log-HAR at 1 day and behind it at 5 and 22 days. Chronos-3 cannot be fine-tuned yet (`fit` not implemented in chronos-forecasting 3.0.0). A tenfold learning rate (1e-5) overfits the 11–13 training series and loses to both the 1e-6 run and zero-shot |
 | Context length chosen on a validation period before the test | Brini | to consider |
 | Winsorizing forecasts to the past range | Brini | to consider |
 

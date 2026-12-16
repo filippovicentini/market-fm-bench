@@ -140,7 +140,7 @@ Volatility, scored with QLIKE; "best" means the Model Confidence Set at 10%, on 
   best of its single models in each series (median loss ratio 0.997 over 2018–2026),
   without knowing in advance which one that is. At 1 day it is in the Model Confidence Set
   in 77% of asset-proxy cases over 2018–2026 (85% over 2023–2026), against 77% (62%) for
-  Chronos-3 + return, 62% (54%) for GJR-GARCH and 31% (46%) for `lhar`. The classical-only control (`lhar` + GJR-GARCH) is in it in 46% and
+  Chronos-3 + return, 62% (54%) for GJR-GARCH and 38% (46%) for `lhar`. The classical-only control (`lhar` + GJR-GARCH) is in it in 46% and
   loses 1–2% to the best single model: the foundation model adds errors the classical
   models do not share. At 5 and 22 days the pairs with Chronos-3 lose to `lhar` alone.
 - **Fine-tuning fixes the weak assets, but does not beat the classical models.** Chronos-2
@@ -155,8 +155,17 @@ Volatility, scored with QLIKE; "best" means the Model Confidence Set at 10%, on 
   return on the indices on Garman–Klass. At 5 and 22 days `lhar` stays ahead by 9–27%. On the unseen
   window it keeps its gain over zero-shot Chronos-2 (median ratio 0.97–0.99 at 1 day).
   Its share of 1-day cases in the Model Confidence Set is 62% over 2018–2026 and 92% over
-  2023–2026, the highest of any model in that window. A larger learning rate or more
-  steps is untested.
+  2023–2026, the highest of any model in that window.
+- **A tenfold learning rate overfits.** The same run with learning rate 1e-5
+  (`chronos_2_ret_ft_lr1e5_cal`, a sensitivity check chosen after the run above was
+  scored) drives the training loss far lower (2.2–2.6 at the end of each year's fit,
+  against about 3.0), and the forecasts get worse. Against the 1e-6 run its median 1-day
+  loss is 6–17% higher over 2018–2022, 6–9% higher over 2023 to October 2025 and 4–11%
+  higher on the unseen window, and the gap reaches 30–45% at 22 days. It is also behind
+  zero-shot Chronos-2 + return. The damage is worst in the early years, when each fit
+  sees the least data, and the final training loss rises year by year as the data grow:
+  with 11–13 series the model memorizes its training windows. A gentle fine-tune is the
+  useful one here.
 - **No economic edge in volatility targeting.** Each evening the position is set to target
   / forecast volatility (cap 2x, 5 bp per unit of turnover, close-to-close forecasts,
   `results/tables/vol_targeting.csv`). GARCH and GJR-GARCH keep realized volatility
@@ -187,7 +196,8 @@ Volatility, scored with QLIKE; "best" means the Model Confidence Set at 10%, on 
 - [x] Fairness check: classical models with the same inputs and calibration
 - [x] Equal-weight combinations of foundation and classical models
 - [x] Volatility-targeting backtest
-- [x] Chronos-2 + return, fine-tuned year by year without look-ahead
+- [x] Chronos-2 + return, fine-tuned year by year without look-ahead (learning rate 1e-6;
+  1e-5 overfits)
 - [ ] Write-up
 
 *Research project, not investment advice.*

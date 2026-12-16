@@ -23,7 +23,9 @@ The first year only warms up the past-only calibration (fmbench.fm_postprocess) 
 out-of-sample forecasts. The library's default fine-tuning settings are used, so no
 setting is chosen on test data. The one exception, *_ft_lr1e5, raises the learning rate
 tenfold; it was added after the default run had been scored, as a sensitivity check, and
-is reported next to it, not in its place.
+is reported next to it, not in its place. *_ft_lora trains low-rank adapters (LoRA, the
+library's default configuration) in place of all weights, at the learning rate the
+library recommends for LoRA, 1e-5; it needs `peft`.
 
 Run locally with `--dry-run` to check the data path with a naive stand-in model:
 it needs only numpy and pandas.
@@ -65,6 +67,7 @@ MODELS["chronos_3_base_ret"] = MODELS["chronos_3_base"]
 MODELS["chronos_2_ret_ft"] = MODELS["chronos_2"]
 MODELS["chronos_2_ft"] = MODELS["chronos_2"]
 MODELS["chronos_2_ret_ft_lr1e5"] = MODELS["chronos_2"]
+MODELS["chronos_2_ret_ft_lora"] = MODELS["chronos_2"]
 FT_YEARS = range(2017, 2027)
 FT_STEPS = 1000  # the library defaults
 FT_BATCH = 256
@@ -72,11 +75,15 @@ FT_LR = 1e-6  # the library default; a name ending in _lr1e5 uses 1e-5
 
 
 def is_finetuned(name: str) -> bool:
-    return name.endswith("_ft") or "_ft_lr" in name
+    return name.endswith("_ft") or "_ft_" in name
 
 
 def ft_lr(name: str) -> float:
-    return 1e-5 if name.endswith("_lr1e5") else FT_LR
+    return 1e-5 if name.endswith(("_lr1e5", "_lora")) else FT_LR
+
+
+def ft_mode(name: str) -> str:
+    return "lora" if name.endswith("_lora") else "full"
 # Run by default: the zero-shot set. The *_ret variants are asked for with --models=.
 DEFAULT = ["chronos_bolt_base", "chronos_2", "chronos_3_base", "timesfm_2p5"]
 
@@ -215,6 +222,11 @@ def run_finetuned(name, meta, ctx, rets, series, steps, batch, out_dir):
     import torch
     from chronos import BaseChronosPipeline
 
+    if ft_mode(name) == "lora":
+        # without peft, chronos silently falls back to full fine-tuning at the LoRA rate
+        from transformers.utils.import_utils import is_peft_available
+        if not is_peft_available():
+            raise RuntimeError('LoRA needs peft: pip install "peft>=0.18.1,<1"')
     repo, rev = MODELS[name]
     device = "cuda" if torch.cuda.is_available() else "cpu"  # cpu: local smoke tests only
     base = BaseChronosPipeline.from_pretrained(repo, revision=rev, device_map=device,
@@ -238,7 +250,8 @@ def run_finetuned(name, meta, ctx, rets, series, steps, batch, out_dir):
         train = training_inputs(series, pd.Timestamp(f"{year}-01-01"), with_ret)
         ckpt = out_dir / "ft_tmp" / f"{name}_{year}"
         pipe = base.fit(train, prediction_length=H, context_length=CONTEXT, num_steps=steps,
-                        batch_size=batch, learning_rate=ft_lr(name), output_dir=ckpt,
+                        batch_size=batch, learning_rate=ft_lr(name),
+                        finetune_mode=ft_mode(name), output_dir=ckpt,
                         remove_printer_callback=True)
         fit_s = time.time() - t0
         out[idx] = predict_chronos(pipe, f"{name} {year}", [ctx[i] for i in idx],
@@ -287,7 +300,8 @@ def main() -> None:
     out_dir.mkdir(exist_ok=True)
     if not dry and "--no-install" not in sys.argv:  # --no-install: a prepared local machine
         subprocess.run([sys.executable, "-m", "pip", "install", "-q",
-                        "chronos-forecasting==3.0.0", "timesfm[torch]==3.0.2"], check=True)
+                        "chronos-forecasting==3.0.0", "timesfm[torch]==3.0.2",
+                        "peft>=0.18.1,<1"], check=True)
 
     data = find_data()
     series = pd.read_parquet(data / "series.parquet")

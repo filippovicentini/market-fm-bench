@@ -38,9 +38,13 @@ MODEL_LABEL = {
     "chronos_2_cal": "Chronos-2",
     "chronos_3_base_cal": "Chronos-3",
     "timesfm_2p5_cal": "TimesFM 2.5",
+    # the same models with the daily return as a past-only covariate
+    "chronos_2_ret_cal": "Chronos-2 + return",
+    "chronos_3_base_ret_cal": "Chronos-3 + return",
 }
 CLASSICAL = ["ewma", "garch", "gjr_garch", "har"]
 FOUNDATION = ["chronos_bolt_base_cal", "chronos_2_cal", "chronos_3_base_cal", "timesfm_2p5_cal"]
+WITH_RETURN = ["chronos_2_ret_cal", "chronos_3_base_ret_cal"]
 ASSET_LABEL = {k: v.replace("iShares ", "").replace("Xtrackers ", "") for k, v in UNIVERSE.items()}
 ANN = np.sqrt(252)
 
@@ -73,8 +77,8 @@ plt.rcParams.update(
 
 def november_shock(df: pd.DataFrame, asset: str = "^IXIC") -> Path:
     """Realized daily volatility vs one-day-ahead forecasts around the November 2026 shock."""
-    # slow, average-based, asymmetric, and the foundation model with the best 1-day record
-    models = ["historical", "har", "gjr_garch", "chronos_3_base_cal"]
+    # slow, asymmetric, and the best foundation model without and with the return
+    models = ["historical", "gjr_garch", "chronos_3_base_cal", "chronos_3_base_ret_cal"]
     start, end = pd.Timestamp("2026-10-01"), pd.Timestamp("2026-12-04")
     ret, proxy = series_for(asset, "gk")
     realized = np.sqrt(proxy.loc[start:end]) * ANN * 100
@@ -134,10 +138,10 @@ def loss_heatmap(df: pd.DataFrame, which: str = "primary") -> Path:
         # which would leave only 2-4 origins in the month.
         ("November 2026 shock, 5 days ahead", loss_table(df, 5, "2026-11-01", "2026-11-30")),
     ]
-    models = CLASSICAL + FOUNDATION
+    models = CLASSICAL + FOUNDATION + WITH_RETURN
     assets = list(UNIVERSE)
     norm = LogNorm(vmin=1 / 8, vmax=8)
-    fig, axes = plt.subplots(1, 2, figsize=(17, 4.8), sharey=True)
+    fig, axes = plt.subplots(1, 2, figsize=(20, 4.8), sharey=True)
     for ax, (title, t) in zip(axes, panels):
         rel = t[models].div(t["historical"], axis=0).reindex(assets)
         ax.imshow(rel.to_numpy(), cmap=DIVERGING, norm=norm, aspect="auto")
@@ -155,6 +159,7 @@ def loss_heatmap(df: pd.DataFrame, which: str = "primary") -> Path:
         ax.set_xticks(range(len(models)), [MODEL_LABEL[m] for m in models], rotation=30,
                       ha="right", rotation_mode="anchor")
         ax.axvline(len(CLASSICAL) - 0.5, color=INK, lw=1.5)  # classical | foundation
+        ax.axvline(len(CLASSICAL) + len(FOUNDATION) - 0.5, color=INK, lw=1.5)  # | + return
         ax.set_yticks(range(len(assets)), [ASSET_LABEL[a] for a in assets])
         ax.tick_params(length=0)
         ax.set_title(title, fontsize=11)
@@ -164,8 +169,9 @@ def loss_heatmap(df: pd.DataFrame, which: str = "primary") -> Path:
     fig.suptitle("Forecast loss relative to the naive benchmark (QLIKE ratio)",
                  x=0.01, ha="left", fontweight="bold", fontsize=12)
     fig.text(0.01, 0.92, "Below 1 (blue) beats the 1-month historical average; "
-             f"bold marks the best model per asset. {note} Right of the line: foundation "
-             "models, zero-shot, rescaled on past data only.", color=INK2, fontsize=9)
+             f"bold marks the best model per asset. {note} Middle: foundation models, zero-shot; "
+             "right: the same models with the daily return as a covariate. All rescaled on "
+             "past data only.", color=INK2, fontsize=9)
     fig.tight_layout(rect=(0, 0, 1, 0.92))
     path = OUT / ("loss_heatmap.png" if which == "primary" else "loss_heatmap_cc.png")
     fig.savefig(path)

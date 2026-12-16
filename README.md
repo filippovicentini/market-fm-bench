@@ -158,11 +158,11 @@ Volatility, scored with QLIKE; "best" means the Model Confidence Set at 10%, on 
   2023–2026, the highest of any model in that window.
 - **A tenfold learning rate overfits.** The same run with learning rate 1e-5
   (`chronos_2_ret_ft_lr1e5_cal`, a sensitivity check chosen after the run above was
-  scored) drives the training loss far lower (2.2–2.6 at the end of each year's fit,
-  against about 3.0), and the forecasts get worse. Against the 1e-6 run its median 1-day
-  loss is 6–17% higher over 2018–2022, 6–9% higher over 2023 to October 2025 and 4–11%
-  higher on the unseen window, and the gap reaches 30–45% at 22 days. It is also behind
-  zero-shot Chronos-2 + return. The damage is worst in the early years, when each fit
+  scored) drives the training loss much lower (from about 3.0 to 2.2–2.6 in each year's
+  fit), and the forecasts get worse. Against the 1e-6 run its median 1-day
+  loss is 14–17% higher over 2018–2022, 6–9% higher over 2023 to October 2025 and 4–11%
+  higher on the unseen window, and 16–45% higher at 22 days. It is also behind
+  zero-shot Chronos-2 + return almost everywhere. The damage is worst in the early years, when each fit
   sees the least data, and the final training loss rises year by year as the data grow:
   with 11–13 series the model memorizes its training windows. A gentle fine-tune is the
   useful one here.

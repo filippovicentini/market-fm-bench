@@ -192,8 +192,12 @@ def training_inputs(series: pd.DataFrame, cutoff: pd.Timestamp, with_ret: bool) 
     return inputs
 
 
-def run_finetuned(name, meta, ctx, rets, series, steps, batch):
-    """One fine-tuned model per year, each forecasting only that year's origins."""
+def run_finetuned(name, meta, ctx, rets, series, steps, batch, out_dir):
+    """One fine-tuned model per year, each forecasting only that year's origins.
+
+    Each year's deciles are saved to out_dir/ft_parts as soon as they exist, and a rerun
+    skips the years already there: a session cut short resumes where it stopped.
+    """
     import shutil
 
     import torch
@@ -206,18 +210,27 @@ def run_finetuned(name, meta, ctx, rets, series, steps, batch):
     with_ret = "_ret" in name
     years = pd.DatetimeIndex(meta["origin"]).year.to_numpy()
     out = np.full((len(ctx), H, len(DECILES)), np.nan, dtype=np.float32)
+    parts = out_dir / "ft_parts"
+    parts.mkdir(exist_ok=True)
     for year in FT_YEARS:
         idx = np.flatnonzero(years == year)
         if len(idx) == 0:
             continue
+        # the run settings are in the file name, so a smoke test never feeds a full run
+        part = parts / f"{name}_{year}_s{steps}_b{batch}_n{len(ctx)}.npy"
+        if part.exists():
+            out[idx] = np.load(part)
+            print(f"{name} {year}: loaded from {part.name}", flush=True)
+            continue
         t0 = time.time()
         train = training_inputs(series, pd.Timestamp(f"{year}-01-01"), with_ret)
-        ckpt = Path("/tmp/ft") / f"{name}_{year}"
+        ckpt = out_dir / "ft_tmp" / f"{name}_{year}"
         pipe = base.fit(train, prediction_length=H, context_length=CONTEXT, num_steps=steps,
                         batch_size=batch, output_dir=ckpt, remove_printer_callback=True)
         fit_s = time.time() - t0
         out[idx] = predict_chronos(pipe, f"{name} {year}", [ctx[i] for i in idx],
                                    [rets[i] for i in idx] if with_ret else None)
+        np.save(part, out[idx])
         print(f"{name} {year}: {len(train)} series, fit {fit_s:.0f}s, "
               f"{len(idx)} contexts in {time.time() - t0 - fit_s:.0f}s", flush=True)
         del pipe
@@ -259,7 +272,7 @@ def main() -> None:
     else:  # a dry run never writes next to real outputs, which fm_postprocess reads
         out_dir = Path(__file__).resolve().parent / ("output_dryrun" if dry else "output")
     out_dir.mkdir(exist_ok=True)
-    if not dry:
+    if not dry and "--no-install" not in sys.argv:  # --no-install: a prepared local machine
         subprocess.run([sys.executable, "-m", "pip", "install", "-q",
                         "chronos-forecasting==3.0.0", "timesfm[torch]==3.0.2"], check=True)
 
@@ -303,7 +316,7 @@ def main() -> None:
                 keep = np.flatnonzero(pd.DatetimeIndex(meta["origin"]).year >= FT_YEARS[0])
                 m, e = meta.iloc[keep].reset_index(drop=True), eps[keep]
                 c, r = [ctx[k] for k in keep], [rets[k] for k in keep]
-                deciles = run_finetuned(name, m, c, r, series, steps, batch)
+                deciles = run_finetuned(name, m, c, r, series, steps, batch, out_dir)
             else:
                 deciles = runner(name, r)(c)
             if deciles.shape != (len(c), H, len(DECILES)):

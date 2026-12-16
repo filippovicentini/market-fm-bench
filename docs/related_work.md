@@ -52,7 +52,7 @@ against the full text before citing it in the write-up.
 | Log-variance input | Brini, Goel | done (`run_fm.py`) |
 | Mean of the predictive distribution, not the median (QLIKE-optimal) | Brini | done (`to_cumulative_variance`) |
 | Past-only rescaling of the forecast level | Brini (250 forecasts) | done (`_cal`, 500 origins) |
-| Past returns as a covariate | none of the above | running (`*_ret`) |
+| Past returns as a covariate | none of the above | done (`*_ret`): Chronos-3 catches up with GJR-GARCH on equity indices at 1 day |
 | Equal-weight combination of a foundation model and an econometric model | Brini (TTM + Log-HAR in the MCS for 98–100% of assets) | **to try**: cheap, CPU only |
 | More models: TTM first, then Sundial, Moirai 2.0 | Brini | **to try**: TTM is small and fast |
 | Incremental fine-tuning | Goel et al. | **to try**: costs GPU time |

@@ -110,20 +110,28 @@ uv run python -m fmbench.figures         # results/figures/
 Volatility, scored with QLIKE; "best" means the Model Confidence Set at 10%, on both proxies
 (`results/tables/mcs_robust.csv`).
 
-- **Equity indices, 1 day: GJR-GARCH.** It is often the only model in the set on the S&P 500,
-  Nasdaq, Euro Stoxx 50, FTSE MIB and SWDA over 2018–2026. It is the one model that knows
-  the sign of each return, and volatility rises more after a fall than after a rise.
+- **Equity indices, 1 day, zero-shot: GJR-GARCH.** Among the classical and zero-shot models
+  it is often the only one in the set on the S&P 500, Nasdaq, Euro Stoxx 50, FTSE MIB and
+  SWDA over 2018–2026. It is the one model that knows the sign of each return, and
+  volatility rises more after a fall than after a rise.
+- **Give the foundation model the return, and it catches up.** Chronos-3 with the daily return
+  as a past-only covariate (`chronos_3_base_ret_cal`) lowers its 1-day QLIKE on the equity
+  indices by 3–4% on the close-to-close proxy and 6–8% on Garman–Klass over 2018–2026.
+  Against GJR-GARCH it then ties on close-to-close (loss ratio 1.00–1.01) and wins on
+  Garman–Klass (0.83–0.92). It is the only model in the set on both proxies for the S&P 500,
+  Nasdaq, Euro Stoxx 50 and FTSE MIB over 2018–2026; over 2023–2026 it is alone on the S&P
+  500 and FTSE MIB and shares the set with others on the Nasdaq and Euro Stoxx 50. SWDA still favours GJR-GARCH. Where the leverage effect is weak
+  or absent (Bitcoin, the bond and emerging-market ETFs) the covariate does not help, as
+  the hypothesis predicts. Chronos-2 gains less from the same covariate.
 - **Bitcoin: calibrated foundation models.** Chronos-3 and TimesFM 2.5 lead at 1 day.
 - **Longer horizons and recent years: no clear winner.** At 5 and 22 days, and over
   2023–2026, the set widens and calibrated foundation models are usually in it.
 - **No sign of memorization.** On November 2025 onward, a window no foundation model can have
-  seen, the calibrated foundation models do not lose ground.
-- **Calibration helps more than it hurts.** Over 468 comparisons (window × asset × proxy ×
-  horizon × model), the calibrated forecast is in the set and the raw one is not in 98 cases;
-  the reverse happens in 32, mostly on the bond ETF (CSBGE7) and SWDA.
-
-In progress: Chronos-2 and Chronos-3 runs that also see the daily return as a past-only
-covariate, to test whether the sign of the return is what the zero-shot runs miss.
+  seen, the calibrated foundation models do not lose ground, and the return covariate
+  still lowers Chronos-3's 1-day loss on the S&P 500 and Nasdaq by 5–12%.
+- **Calibration helps more than it hurts.** Over 702 comparisons (window × asset × proxy ×
+  horizon × model), the calibrated forecast is in the set and the raw one is not in 138
+  cases; the reverse happens in 67.
 
 ## Status
 
@@ -132,7 +140,7 @@ covariate, to test whether the sign of the return is what the zero-shot runs mis
 - [x] Foundation-model forecasts: Chronos-Bolt, Chronos-2, Chronos-3, TimesFM 2.5, zero-shot
 - [x] Scoring on the window no foundation model can have seen (November 2025 onward)
 - [x] Evaluation and statistical tests (QLIKE, VaR breaches, Diebold–Mariano, Model Confidence Set)
-- [ ] Chronos-2 and Chronos-3 with the daily return as covariate (running)
+- [x] Chronos-2 and Chronos-3 with the daily return as a past-only covariate
 - [ ] Volatility-targeting backtest
 - [ ] Write-up
 

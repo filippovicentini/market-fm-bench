@@ -53,7 +53,7 @@ against the full text before citing it in the write-up.
 | Mean of the predictive distribution, not the median (QLIKE-optimal) | Brini | done (`to_cumulative_variance`) |
 | Past-only rescaling of the forecast level | Brini (250 forecasts) | done (`_cal`, 500 origins) |
 | Past returns as a covariate | none of the above | done (`*_ret`): Chronos-3 catches up with GJR-GARCH on equity indices at 1 day, and ties with log-HAR with leverage, which has the same inputs |
-| Equal-weight combination of a foundation model and an econometric model | Brini (TTM + Log-HAR in the MCS for 98–100% of assets) | **to try**: cheap, CPU only |
+| Equal-weight combination of a foundation model and an econometric model | Brini (TTM + Log-HAR in the MCS for 98–100% of assets) | done (`combine.py`): at 1 day as good as the best single model and most often in the MCS; worse at 5 and 22 days |
 | More models: TTM first, then Sundial, Moirai 2.0 | Brini | **to try**: TTM is small and fast |
 | Incremental fine-tuning | Goel et al. | **to try**: costs GPU time |
 | Context length chosen on a validation period before the test | Brini | to consider |

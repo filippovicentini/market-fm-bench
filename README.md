@@ -70,6 +70,7 @@ src/fmbench/
   export.py         series and forecast origins for the GPU run
   fm_postprocess.py raw foundation-model output -> forecasts/, raw and calibrated
   evaluate.py       losses against the realized targets            (CPU)
+  combine.py        equal-weight forecast combinations
   significance.py   Diebold–Mariano tests and Model Confidence Sets
   figures.py        figures in results/figures/
 colab/       notebook that runs the foundation models on a free Colab T4 GPU
@@ -100,6 +101,7 @@ and the two parquet files in `kaggle/dataset/`, and run it. Unzip its output int
 
 ```bash
 uv run python -m fmbench.fm_postprocess  # raw and calibrated foundation-model forecasts
+uv run python -m fmbench.combine         # equal-weight combinations
 uv run python -m fmbench.evaluate        # losses
 uv run python -m fmbench.significance    # DM tests and MCS into results/tables/
 uv run python -m fmbench.figures         # results/figures/
@@ -131,6 +133,14 @@ Volatility, scored with QLIKE; "best" means the Model Confidence Set at 10%, on 
   - `gjr_garch_cal`, GJR-GARCH rescaled by the foundation models' own past-only calibration
     in place of its fixed return-to-proxy ratio. It changes the 1-day loss by under 1% on
     most series: calibration was not what separated the models.
+- **Combining helps reliability, not accuracy, and only at 1 day.** The equal-weight
+  average of Chronos-3 + return and `lhar` (`combo_c3ret_lhar`) matches, at 1 day, the
+  best of its single models in each series (median loss ratio 0.997 over 2018–2026),
+  without knowing in advance which one that is. It is in the Model Confidence Set in 77%
+  of asset-proxy cases at 1 day, against 62% for Chronos-3 + return, 62% for GJR-GARCH and
+  31% for `lhar`. The classical-only control (`lhar` + GJR-GARCH) is in it in 46% and
+  loses 1–2% to the best single model: the foundation model adds errors the classical
+  models do not share. At 5 and 22 days the pairs with Chronos-3 lose to `lhar` alone.
 - **Bitcoin: calibrated foundation models.** Chronos-3 and TimesFM 2.5 lead at 1 day.
 - **Longer horizons and recent years: no clear winner.** At 5 and 22 days, and over
   2023–2026, the set widens and calibrated foundation models are usually in it.
@@ -150,6 +160,7 @@ Volatility, scored with QLIKE; "best" means the Model Confidence Set at 10%, on 
 - [x] Evaluation and statistical tests (QLIKE, VaR breaches, Diebold–Mariano, Model Confidence Set)
 - [x] Chronos-2 and Chronos-3 with the daily return as a past-only covariate
 - [x] Fairness check: classical models with the same inputs and calibration
+- [x] Equal-weight combinations of foundation and classical models
 - [ ] Volatility-targeting backtest
 - [ ] Write-up
 

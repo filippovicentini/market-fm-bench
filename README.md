@@ -71,6 +71,7 @@ src/fmbench/
   fm_postprocess.py raw foundation-model output -> forecasts/, raw and calibrated
   evaluate.py       losses against the realized targets            (CPU)
   combine.py        equal-weight forecast combinations
+  backtest.py       volatility-targeting backtest
   significance.py   Diebold–Mariano tests and Model Confidence Sets
   figures.py        figures in results/figures/
 colab/       notebook that runs the foundation models on a free Colab T4 GPU
@@ -105,6 +106,7 @@ uv run python -m fmbench.combine         # equal-weight combinations
 uv run python -m fmbench.evaluate        # losses
 uv run python -m fmbench.significance    # DM tests and MCS into results/tables/
 uv run python -m fmbench.figures         # results/figures/
+uv run python -m fmbench.backtest        # volatility targeting into results/tables/
 ```
 
 ## Results so far
@@ -141,6 +143,15 @@ Volatility, scored with QLIKE; "best" means the Model Confidence Set at 10%, on 
   31% for `lhar`. The classical-only control (`lhar` + GJR-GARCH) is in it in 46% and
   loses 1–2% to the best single model: the foundation model adds errors the classical
   models do not share. At 5 and 22 days the pairs with Chronos-3 lose to `lhar` alone.
+- **No economic edge in volatility targeting.** Each evening the position is set to target
+  / forecast volatility (cap 2x, 5 bp per unit of turnover, close-to-close forecasts,
+  `results/tables/vol_targeting.csv`). GARCH and GJR-GARCH keep realized volatility
+  closest to target (mean gap 4.2 vol points over 2018–2026, against 4.8 for the
+  combination and 5.1 for Chronos-3 with or without the return). Chronos-3 trades the
+  most (turnover 27–28x a year against 16–17x). No targeting strategy beats buy-and-hold
+  on Sharpe over this mostly rising market, and the Sharpe ratios of the forecasts lie
+  within 0.07 of each other, against a standard error of about 0.36: better QLIKE does not
+  show up as money here.
 - **Bitcoin: calibrated foundation models.** Chronos-3 and TimesFM 2.5 lead at 1 day.
 - **Longer horizons and recent years: no clear winner.** At 5 and 22 days, and over
   2023–2026, the set widens and calibrated foundation models are usually in it.
@@ -161,7 +172,7 @@ Volatility, scored with QLIKE; "best" means the Model Confidence Set at 10%, on 
 - [x] Chronos-2 and Chronos-3 with the daily return as a past-only covariate
 - [x] Fairness check: classical models with the same inputs and calibration
 - [x] Equal-weight combinations of foundation and classical models
-- [ ] Volatility-targeting backtest
+- [x] Volatility-targeting backtest
 - [ ] Write-up
 
 *Research project, not investment advice.*

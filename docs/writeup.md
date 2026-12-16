@@ -1,0 +1,397 @@
+# Can time-series foundation models forecast market volatility?
+
+*A benchmark of Chronos and TimesFM against GARCH and HAR on eight markets, 2018–2026*
+
+<!-- Draft. Pending: the LoRA fine-tuning run (chronos_2_ret_ft_lora). Check every number
+quoted from other papers against their full text before publishing (docs/related_work.md). -->
+
+## In short
+
+Time-series foundation models are large neural networks pretrained on many time series
+and meant to forecast any new series without training ("zero-shot"). Volatility
+forecasting is a hard test for them. It has a forty-year tradition of specialised models,
+GARCH and HAR above all, and a clear way to score a forecast.
+
+We forecast the daily volatility of eight markets 1, 5 and 22 trading days ahead, every day
+from 2018 to December 2026. We compare five foundation models with six classical ones, and
+judge the differences with Diebold–Mariano tests and the Model Confidence Set. The answer
+has five parts:
+
+1. **Zero-shot, the foundation models are good but not the best.** They beat a naive
+   forecast clearly, yet GJR-GARCH and a log-HAR model with leverage are ahead at every
+   horizon.
+2. **Most of the gap is one piece of information.** Volatility rises more after a fall than
+   after a rise. The classical models know the sign of each return; the foundation models
+   see only the volatility series. Give Chronos-3 the daily return as an extra input and it
+   catches up at 1 day: a tie with a classical model that has the same inputs.
+3. **Fine-tuning fixes calibration, not skill.** Refitting Chronos-2 each year on the data
+   available then repairs the series where it was badly miscalibrated. It still does not
+   beat log-HAR. A larger learning rate memorises the 13 training series and makes things
+   worse.
+4. **Combining is the safest choice.** The average of the fine-tuned foundation model and
+   log-HAR is in the set of best models in 85–100% of cases at every horizon, more often
+   than any single model. It is not more accurate than the best single model chosen after
+   the fact.
+5. **None of this makes money.** In a volatility-targeting strategy the GARCH models keep
+   risk closest to target, and the Sharpe ratios of all forecasts are statistically
+   indistinguishable.
+
+The weak point of the foundation models is specific. After a volatility shock they expect
+the turbulence to last, while the classical models build in the mean reversion that
+usually follows.
+
+## The question
+
+A volatility forecast feeds risk limits, option prices and position sizes. The classical
+models are small and built on known facts about volatility:
+
+- **GARCH** (Bollerslev, 1986): today's variance depends on yesterday's variance and
+  yesterday's squared return.
+- **GJR-GARCH** (Glosten, Jagannathan & Runkle, 1993) adds a term for negative returns: the
+  *leverage effect*, by which falls raise volatility more than rises.
+- **HAR** (Corsi, 2009): tomorrow's volatility is a regression on the average of the last
+  day, week and month. It mimics traders who act at different horizons, and in its log
+  form it is very hard to beat.
+
+Foundation models take none of this as given. Chronos (Amazon) and TimesFM (Google) are
+transformers trained on large collections of series from many domains. They read a window
+of past values and output a forecast distribution. If they match the specialised models
+without being told anything about finance, that is a strong result; if they do not, it
+matters where and why.
+
+## Setup
+
+### Markets and data
+
+Eight daily series from free sources: the S&P 500, Nasdaq Composite, Euro Stoxx 50 and FTSE
+MIB indices, Bitcoin, and three UCITS ETFs listed in Milan (iShares Core MSCI World,
+Xtrackers MSCI Emerging Markets and iShares EUR Govt Bond 3–7yr). Forecasts start in
+January 2018, except for the emerging-markets ETF (March 2021) and the bond ETF (June 2020),
+whose clean history is shorter; the last data point is in December 2026.
+
+Free daily data needs care before it can score anything. Early index history often
+reports each day's open as the previous close, and early ETF history in Milan is stale, so
+each series starts only once its bars are clean. EUR/USD and gold were dropped: their free
+daily bars give a range-based variance far from the close-to-close one.
+
+### What is forecast
+
+True volatility is not observed, so forecasts are scored against a *proxy*. We use two:
+
+- **Close-to-close:** the squared daily return. Unbiased but very noisy.
+- **Garman–Klass:** built from the day's open, high, low and close. Much less noisy, but it
+  can misread a straight-line crash day. On 5 November 2026 the Nasdaq opened at its high
+  and closed 5.7% lower; Garman–Klass puts that day at 33% annualised volatility, the
+  close-to-close return at 90%.
+
+Indices and Bitcoin are scored on both proxies, and a result counts as robust only if it
+holds on both. The ETFs, whose intraday bars are unreliable, are scored on close-to-close
+only. That makes 13 asset-proxy series. Each model is fitted on the proxy it is scored
+against, and the target at horizon *h* is the sum of the proxy over the next *h* days.
+
+### Models
+
+| Group | Models |
+|---|---|
+| Naive benchmark | average of the last month |
+| Classical | EWMA (RiskMetrics), GARCH(1,1), GJR-GARCH(1,1), HAR, log-HAR with leverage |
+| Foundation, zero-shot | Chronos-Bolt Base, Chronos-2, Chronos-3 Base, TimesFM 2.5 |
+| Foundation, with the return | Chronos-2 and Chronos-3 with the daily return as a past covariate |
+| Foundation, fine-tuned | Chronos-2 with the return, refitted each January |
+| Combinations | equal-weight averages of a foundation and a classical model |
+
+The foundation models read the last 512 days of the log proxy. For each forecast we take
+the mean of the predicted distribution rather than the median, because the mean is what
+minimises the loss we use. They are run on a GPU, outside the main pipeline, and write
+their forecasts in the same format as the classical models.
+
+The classical models are re-estimated on an expanding window every 63 trading days (about
+a quarter) and updated with each day's data in between. GARCH-type models use Student-t
+errors.
+
+### Rules against look-ahead
+
+Every forecast uses only data available at its origin date. Three places need care:
+
+- **Calibration.** A zero-shot forecast can be right in shape but wrong in level. Each
+  foundation model therefore also enters in a calibrated version: its forecast times a
+  scale factor estimated on its own errors over the previous 500 origins only. Calibration
+  usually helps: over 702 comparisons, the calibrated forecast is in the set of best models
+  and the raw one is not in 138 cases, the reverse in 67.
+- **Cross-learning.** Chronos can forecast several series jointly. That would let a
+  forecast for one asset see another asset's future, so it is switched off.
+- **Fine-tuning.** Each year's model is trained only on data up to 31 December of the year
+  before and forecasts only that year.
+
+The foundation models may also have seen these prices during pretraining. Only Chronos-3
+documents a training cutoff (15 January 2025), and the last model to be released,
+Chronos-2, came out in October 2025. Every result is therefore also reported on November
+2025 onward, a window no model can have seen.
+
+### Scoring
+
+The loss is **QLIKE** (Patton, 2011), which ranks forecasts correctly even when scored
+against a noisy proxy, and penalises forecasting too low more than forecasting too high.
+Results are shown as ratios against the naive benchmark: 0.90 means a loss 10% lower.
+
+A difference in average loss is not a result until it survives a test. We use two:
+
+- **Diebold–Mariano tests** of each pair, with a Newey–West variance whose bandwidth is
+  chosen from the data (Andrews, 1991). A fixed lag rule rejected a true null 24% of the
+  time in our simulations with volatility-like persistence.
+- **The Model Confidence Set** (Hansen, Lunde & Nason, 2011) at 10%: the set of models that
+  cannot be told apart from the best one.
+
+The test windows are 2018–2026 (about 3,200 origins per series), 2023–2026 (about 1,400)
+and November 2025 onward (about 400).
+
+## Results
+
+### 1. Zero-shot: good, but behind the classical models
+
+Median loss ratio against the naive benchmark over the 13 series (lower is better):
+
+| Model | 1 day | 5 days | 22 days |
+|---|---|---|---|
+| EWMA | 0.97 | 0.91 | 0.91 |
+| GARCH | 0.92 | 0.80 | 0.69 |
+| GJR-GARCH | **0.90** | 0.78 | 0.70 |
+| HAR | 0.95 | 0.79 | 0.71 |
+| Log-HAR with leverage | 0.91 | **0.72** | **0.68** |
+| Chronos-Bolt | 0.96 | 0.83 | 0.87 |
+| Chronos-2 | 0.95 | 0.86 | 0.88 |
+| Chronos-3 | 0.93 | 0.80 | 0.82 |
+| TimesFM 2.5 | 0.94 | 0.82 | 0.82 |
+| Chronos-3 + return | 0.91 | 0.82 | 0.83 |
+| Chronos-2 + return, fine-tuned | 0.91 | 0.82 | 0.81 |
+| Fine-tuned + log-HAR, average | **0.90** | 0.74 | **0.67** |
+
+*2018–2026; foundation models calibrated on past data only.*
+
+Every foundation model beats the naive forecast, and Chronos-3 is the best of them. None
+reaches GJR-GARCH or log-HAR. The gap is small at 1 day and grows with the horizon: at 22
+days the best zero-shot model loses about 20% more than log-HAR.
+
+![Loss ratios by model and asset](../results/figures/loss_heatmap.png)
+
+*Left: 1-day loss ratios against the naive benchmark, 2018–2026. Right: the week after the
+5 November 2026 sell-off, a case study too short for tests.*
+
+Zero-shot errors are not spread evenly. On the bond ETF and the emerging-markets ETF the
+zero-shot models lose to the naive benchmark (ratios 1.02–1.70), because the level of
+their forecasts is off. On Bitcoin, the calibrated Chronos-3 and TimesFM 2.5 lead at 1 day.
+
+### 2. The leverage effect explains most of the gap
+
+At 1 day on equity indices, GJR-GARCH is often the only model in the Model Confidence Set.
+It is also the only model that knows the sign of each return. If that is why it wins, a
+foundation model given the same information should catch up.
+
+Chronos-2 and Chronos-3 accept *past covariates*: extra series they can read but do not
+forecast. We pass the daily return as one, aligned so that a forecast never sees a return
+after its origin. Over 2018–2026 this lowers Chronos-3's 1-day loss on the equity indices
+by 3–4% on close-to-close and 6–8% on Garman–Klass.
+
+The pattern is the one the hypothesis predicts. The gain appears where a leverage effect
+exists (equity indices) and not where it is weak or absent (Bitcoin, government bonds,
+emerging markets). It holds on the unseen window, where the return still lowers Chronos-3's
+1-day loss on the S&P 500 and Nasdaq by 5–12%.
+
+### 3. With the same information, a tie
+
+Against GJR-GARCH, Chronos-3 + return now ties on close-to-close and wins on Garman–Klass.
+That comparison is not fair: GJR-GARCH sees only returns, not the daily range the
+Garman–Klass proxy is built from.
+
+The fair opponent is **log-HAR with leverage** (Corsi & Renò, 2012). It is fitted on the
+proxy itself and on the negative part of past daily, weekly and monthly returns: the same
+information Chronos-3 + return receives. At 1 day the two are within 4% of each other on
+every index and proxy over 2018–2026, and which of them makes the Model Confidence Set
+depends on the other models in the comparison: neither is clearly better. At 5 and 22 days
+log-HAR is ahead.
+
+We also checked that calibration is not the hidden advantage. GJR-GARCH rescaled with the
+foundation models' own calibration changes its 1-day loss by less than 1% on most series.
+
+### 4. Fine-tuning fixes calibration, not skill
+
+Fine-tuning adapts a pretrained model to new data. Here it must not look ahead, so we
+fine-tune Chronos-2 + return ten times: each January from 2017 to 2026, on all 13 series
+up to 31 December, and use each model only for the year that follows. Each fit takes
+1,000 steps at the library's default learning rate (1e-6), about seven minutes on one
+consumer GPU (RTX 5070 Ti). Chronos-3 cannot be fine-tuned with the current library.
+
+The fine-tuned model beats its zero-shot version on every series at 1 day. The size of the
+gain depends on how wrong the zero-shot model was:
+
+| Series | Zero-shot, with return | Fine-tuned |
+|---|---|---|
+| EUR Govt Bond 3–7yr | 1.31 | 1.00 |
+| MSCI Emerging Markets | 1.41 | 0.97 |
+| MSCI World | 1.06 | 0.91 |
+| Equity indices and Bitcoin | | 1–4% better |
+
+*1-day loss ratio against the naive benchmark, close-to-close, 2018–2026.*
+
+At 5 and 22 days the gain is 3–8%, and it holds on the unseen window. Against the
+classical models, however, nothing changes: a tie with log-HAR at 1 day (within 4% on 12
+of 13 series) and 9–27% behind it at longer horizons.
+
+**A larger learning rate overfits.** The same run with a tenfold learning rate (1e-5)
+drives the training loss much lower, and the forecasts get worse: 14–17% higher loss than
+the default run at 1 day over 2018–2022, and up to 45% at 22 days. It loses even to the
+zero-shot model. The damage is worst in the early years, when each fit has the least data,
+and the final training loss rises year after year as the data grow. With only 11–13
+series to learn from, the model memorises them.
+
+<!-- LoRA results go here. -->
+
+### 5. Combining: the most reliable forecast, not the most accurate
+
+Two forecasts with similar accuracy but different errors average to a better one (Bates &
+Granger, 1969). Equal weights need no estimation, so they cannot look ahead.
+
+The average of the fine-tuned Chronos-2 + return and log-HAR beats both of its parts at 1
+day: 2% below the fine-tuned model and 1.4% below log-HAR in the median, and below log-HAR
+on 85% of series. It is in the Model Confidence Set in 85% of cases at 1 day, 100% at 5 days
+and 92% at 22 days, in both 2018–2026 and 2023–2026. No single model comes close to that
+at every horizon.
+
+Two checks keep this in proportion:
+
+- The combination is not more accurate than the best single model for each series, chosen
+  after the fact: it stays within 1% of it. Its value is that nobody knows in advance which
+  model that will be.
+- Averaging two foundation models (fine-tuned Chronos-2 and Chronos-3, both with the
+  return) does not work: up to 27% behind the best single model at 22 days. Their errors
+  are too alike to cancel. A classical partner is what makes the combination work.
+
+### 6. Where they lose: mean reversion after a shock
+
+An average can hide a model that wins in calm markets and loses in turbulent ones. We
+split each forecast origin by what was known that day: the volatility of the last month,
+in terciles (calm, normal, turbulent), and whether the last week was above the month
+(rising) or below it (falling). The comparison is against log-HAR with leverage.
+
+At 1 day there is no regime where the foundation models win. Chronos-3 + return and the
+fine-tuned Chronos-2 + return are within 4% of log-HAR everywhere. They are slightly better
+when volatility is falling (ratio 0.99) and slightly worse when it is rising (1.02–1.03):
+they follow a rise a little late.
+
+At 22 days from a turbulent origin they lose clearly: 41% higher loss, and significantly
+worse in 5–6 of 13 series. They forecast too high, as if the turbulence would last. Their
+median log ratio of forecast to outcome is 0.51–0.57, against 0.31 for log-HAR, which
+builds in the mean reversion that usually follows a shock. A classical model has this
+property by construction; a foundation model has to learn it, and fine-tuning on 13 series
+does not teach it.
+
+### 7. No economic value
+
+Does a better forecast make money? Each evening a volatility-targeting strategy sets its
+position to *target volatility / forecast volatility*, capped at 2x, with 5 basis points of
+cost per unit traded.
+
+| Forecast | Gap to target (vol points) | Turnover (x per year) | Sharpe |
+|---|---|---|---|
+| GARCH / GJR-GARCH | **4.2** | 16–17 | 0.43 |
+| Fine-tuned + log-HAR | 4.8 | 24 | 0.42 |
+| Chronos-2 + return, fine-tuned | 4.9 | 33 | 0.39 |
+| Chronos-3 + return | 5.1 | 28 | 0.39 |
+| Buy and hold | | | 0.51 |
+
+*2018–2026, mean over the eight assets.*
+
+The GARCH models keep risk closest to target and trade least. The foundation models trade
+up to twice as much, because their forecasts move more from one day to the next. No
+strategy beats buy-and-hold on Sharpe over this mostly rising market, and the differences
+between forecasts (at most 0.07) are far below the standard error of a Sharpe ratio over
+nine years (about 0.36).
+
+The two rankings differ for a reason. QLIKE rewards getting each day's level right. Volatility targeting
+rewards forecasts that are also smooth, since every change in the forecast is a trade.
+
+### 8. No sign of memorisation
+
+On November 2025 onward, prices no model can have seen in pretraining, the calibrated
+foundation models do not lose ground to the classical ones, and every effect above
+(the return covariate, fine-tuning, the combination) keeps its sign. At least at the
+level these tests can detect, the zero-shot results are not explained by pretraining on
+the test data.
+
+## What this means
+
+- **For forecasting volatility today,** a well-specified log-HAR with leverage, or
+  GJR-GARCH, remains the model to beat. It is cheap, transparent and at least as accurate.
+- **Foundation models are a credible second opinion.** With the right input (the return)
+  and past-only calibration, they tie with the best classical models at 1 day, and their
+  errors differ enough to make a combination with a classical model the most reliable
+  forecast we tested.
+- **What they need is information and structure, not just scale.** Their gains came from
+  an input they were missing (the sign of the return) and from correcting their level
+  (calibration, fine-tuning). Their remaining weakness, mean reversion after shocks, is
+  something the classical models are built to know.
+- **Fine-tuning on a handful of series is fragile.** At the default learning rate it
+  helps; at a learning rate ten times larger it overfits. Any fine-tuning result should
+  show the learning rate was not chosen on test data.
+
+## Limitations
+
+- **Eight markets, 13 series.** Results on individual stocks, currencies or commodities may
+  differ, and a larger universe would give fine-tuning more to learn from.
+- **Daily proxies.** Realized variance from intraday returns is a much less noisy target,
+  and would let smaller differences show. Free intraday data of reliable quality is no
+  longer available for these markets.
+- **One fine-tuning recipe.** Full fine-tuning at two learning rates and 1,000 steps. Other
+  schedules, more steps or more training series could change the picture.
+- **Model selection.** Several models and settings were tried. The combination and the
+  learning-rate check were added after earlier results were known; we report every
+  variant we ran, including those that failed.
+- **Model Confidence Set membership depends on the models compared.** Adding a model moves
+  the shares by a few points; the loss ratios do not move.
+
+## Related work
+
+The closest study is Brini (2026), which compares nine zero-shot foundation models with
+HAR-type models on 50 assets using intraday realized variance. It finds that foundation
+models do not beat econometric models as a class, with the small TTM model narrowly the
+best. That study has no GARCH-type models and no covariates. Nguyen reports that zero-shot
+foundation models beat log-HAR but not GJR-GARCH on ETFs and cryptocurrencies, consistent
+with our first result. Goel et al. (2025) find that TimesFM beats HAR only after
+incremental fine-tuning. Our contribution is to test *why* the classical models win, by
+giving a foundation model the missing input and the classical models the same inputs and
+calibration, and to evaluate on a window that pretraining cannot have seen. Notes and
+links are in [related_work.md](related_work.md).
+
+## Reproduce
+
+All code, tables and figures are in this repository. The classical models run on a laptop
+CPU in about 15 minutes. The foundation models run on a free Colab GPU or any recent
+NVIDIA card; fine-tuning takes about 70 minutes per variant on an RTX 5070 Ti. The
+[README](../README.md) lists every step.
+
+## References
+
+- Andrews, D. W. K. (1991). Heteroskedasticity and autocorrelation consistent covariance
+  matrix estimation. *Econometrica*, 59(3), 817–858.
+- Bates, J. M., & Granger, C. W. J. (1969). The combination of forecasts. *Operational
+  Research Quarterly*, 20(4), 451–468.
+- Bollerslev, T. (1986). Generalized autoregressive conditional heteroskedasticity.
+  *Journal of Econometrics*, 31(3), 307–327.
+- Brini, A. (2026). Forecasting realized volatility with time series foundation models: a
+  comparison with econometric benchmarks. arXiv:2607.05291.
+- Corsi, F. (2009). A simple approximate long-memory model of realized volatility.
+  *Journal of Financial Econometrics*, 7(2), 174–196.
+- Corsi, F., & Renò, R. (2012). Discrete-time volatility forecasting with persistent
+  leverage effect and the link with continuous-time volatility modeling. *Journal of
+  Business & Economic Statistics*, 30(3), 368–380.
+- Glosten, L. R., Jagannathan, R., & Runkle, D. E. (1993). On the relation between the
+  expected value and the volatility of the nominal excess return on stocks. *Journal of
+  Finance*, 48(5), 1779–1801.
+- Goel, A., Pasricha, P., Magris, M., & Kanniainen, J. (2025). Foundation time-series AI
+  model for realized volatility forecasting. arXiv:2505.11163.
+- Hansen, P. R., Lunde, A., & Nason, J. M. (2011). The model confidence set.
+  *Econometrica*, 79(2), 453–497.
+- Nguyen. Time-series foundation models and econometrics in volatility and tail-risk
+  forecasting. SSRN 7756621.
+- Patton, A. J. (2011). Volatility forecast comparison using imperfect volatility proxies.
+  *Journal of Econometrics*, 160(1), 246–256.

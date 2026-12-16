@@ -236,6 +236,6 @@ few points each time a model is added.
 - [x] Losses by volatility regime at the origin
 - [x] Chronos-2 + return, fine-tuned year by year without look-ahead (learning rate 1e-6;
   1e-5 overfits)
-- [ ] Write-up
+- [ ] Write-up: draft in [docs/writeup.md](docs/writeup.md); LoRA fine-tuning pending
 
 *Research project, not investment advice.*

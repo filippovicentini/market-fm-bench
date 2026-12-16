@@ -72,6 +72,7 @@ src/fmbench/
   evaluate.py       losses against the realized targets            (CPU)
   combine.py        equal-weight forecast combinations
   backtest.py       volatility-targeting backtest
+  regimes.py        losses split by the volatility regime at the origin
   significance.py   Diebold–Mariano tests and Model Confidence Sets
   figures.py        figures in results/figures/
 colab/       notebook that runs the foundation models on a free Colab T4 GPU
@@ -107,6 +108,7 @@ uv run python -m fmbench.evaluate        # losses
 uv run python -m fmbench.significance    # DM tests and MCS into results/tables/
 uv run python -m fmbench.figures         # results/figures/
 uv run python -m fmbench.backtest        # volatility targeting into results/tables/
+uv run python -m fmbench.regimes         # who wins in calm and turbulent markets
 ```
 
 ## Results so far
@@ -183,6 +185,20 @@ few points each time a model is added.
   gain over the old Chronos-3 + return pair either (ratio 1.004 at 1 day). Two foundation
   models together (`combo_ft_c3ret`) are worse at 5 and 22 days (4–27% behind the best
   single model): their errors are too alike to cancel.
+- **No regime where the foundation models win; at long horizons they lose in turbulence.**
+  Origins are split by what is known on the day: the last month's volatility in terciles
+  (calm, normal, turbulent) and whether the last week is above it (rising) or below
+  (falling) (`results/tables/regimes.csv`, 2018–2026, against `lhar`). At 1 day every
+  model is within 3% of `lhar` in every regime. Chronos-3 + return and the fine-tuned
+  Chronos-2 + return do slightly better when volatility is falling (median ratio 0.99) and
+  slightly worse when it is rising (1.02–1.03, lower than `lhar` in 1 of 13 series for the
+  fine-tuned model): they follow a rise a little late. At 22 days from a turbulent origin
+  both lose 41% and fail the Diebold–Mariano test against `lhar` in 5–6 of 13 series.
+  They forecast too high, as if the turbulence would last (median log ratio of forecast to
+  realized 0.51–0.57, against 0.31 for `lhar`), where log-HAR expects the mean reversion
+  that follows. The combination with `lhar` is the steadiest: lower than `lhar` alone at
+  1 day in every regime (0.98–1.00) and never more than 4% behind it except at 22 days
+  from turbulence (12%).
 - **No economic edge in volatility targeting.** Each evening the position is set to target
   / forecast volatility (cap 2x, 5 bp per unit of turnover, close-to-close forecasts,
   `results/tables/vol_targeting.csv`). GARCH and GJR-GARCH keep realized volatility
@@ -216,6 +232,7 @@ few points each time a model is added.
 - [x] Fairness check: classical models with the same inputs and calibration
 - [x] Equal-weight combinations of foundation and classical models
 - [x] Volatility-targeting backtest
+- [x] Losses by volatility regime at the origin
 - [x] Chronos-2 + return, fine-tuned year by year without look-ahead (learning rate 1e-6;
   1e-5 overfits)
 - [ ] Write-up

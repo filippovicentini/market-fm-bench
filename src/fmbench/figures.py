@@ -42,10 +42,11 @@ MODEL_LABEL = {
     # the same models with the daily return as a past-only covariate
     "chronos_2_ret_cal": "Chronos-2 + return",
     "chronos_3_base_ret_cal": "Chronos-3 + return",
+    "chronos_2_ret_ft_cal": "Chronos-2 + return, fine-tuned",
 }
 CLASSICAL = ["ewma", "garch", "gjr_garch", "har", "lhar"]
 FOUNDATION = ["chronos_bolt_base_cal", "chronos_2_cal", "chronos_3_base_cal", "timesfm_2p5_cal"]
-WITH_RETURN = ["chronos_2_ret_cal", "chronos_3_base_ret_cal"]
+WITH_RETURN = ["chronos_2_ret_cal", "chronos_3_base_ret_cal", "chronos_2_ret_ft_cal"]
 ASSET_LABEL = {k: v.replace("iShares ", "").replace("Xtrackers ", "") for k, v in UNIVERSE.items()}
 ANN = np.sqrt(252)
 
@@ -142,7 +143,7 @@ def loss_heatmap(df: pd.DataFrame, which: str = "primary") -> Path:
     models = CLASSICAL + FOUNDATION + WITH_RETURN
     assets = list(UNIVERSE)
     norm = LogNorm(vmin=1 / 8, vmax=8)
-    fig, axes = plt.subplots(1, 2, figsize=(22, 4.8), sharey=True)
+    fig, axes = plt.subplots(1, 2, figsize=(24, 4.8), sharey=True)
     for ax, (title, t) in zip(axes, panels):
         rel = t[models].div(t["historical"], axis=0).reindex(assets)
         ax.imshow(rel.to_numpy(), cmap=DIVERGING, norm=norm, aspect="auto")

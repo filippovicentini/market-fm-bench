@@ -129,20 +129,34 @@ Volatility, scored with QLIKE; "best" means the Model Confidence Set at 10%, on 
   inputs and the same calibration:
   - `lhar`, log-HAR with leverage (Corsi & Renò, 2012), fitted on the proxy and the sign of
     past returns, like Chronos-3 + return. At 1 day the two are within 4% of each other
-    on every index and proxy over 2018–2026 (within 6% over 2023–2026), and share the set on the S&P 500 and Nasdaq. Chronos-3 +
-    return is alone in it only on the Euro Stoxx 50 (2018–2026) and the FTSE MIB
-    (2023–2026). At 5 and 22 days `lhar` and GJR-GARCH are ahead.
+    on every index and proxy over 2018–2026 (within 6% over 2023–2026). Which of the two
+    makes the Model Confidence Set changes with the other models in the comparison, a sign
+    that neither is clearly better. At 5 and 22 days `lhar` and GJR-GARCH are ahead.
   - `gjr_garch_cal`, GJR-GARCH rescaled by the foundation models' own past-only calibration
     in place of its fixed return-to-proxy ratio. It changes the 1-day loss by under 1% on
     most series: calibration was not what separated the models.
 - **Combining helps reliability, not accuracy, and only at 1 day.** The equal-weight
   average of Chronos-3 + return and `lhar` (`combo_c3ret_lhar`) matches, at 1 day, the
   best of its single models in each series (median loss ratio 0.997 over 2018–2026),
-  without knowing in advance which one that is. It is in the Model Confidence Set in 77%
-  of asset-proxy cases at 1 day, against 62% for Chronos-3 + return, 62% for GJR-GARCH and
-  31% for `lhar`. The classical-only control (`lhar` + GJR-GARCH) is in it in 46% and
+  without knowing in advance which one that is. At 1 day it is in the Model Confidence Set
+  in 77% of asset-proxy cases over 2018–2026 (85% over 2023–2026), against 77% (62%) for
+  Chronos-3 + return, 62% (54%) for GJR-GARCH and 31% (46%) for `lhar`. The classical-only control (`lhar` + GJR-GARCH) is in it in 46% and
   loses 1–2% to the best single model: the foundation model adds errors the classical
   models do not share. At 5 and 22 days the pairs with Chronos-3 lose to `lhar` alone.
+- **Fine-tuning fixes the weak assets, but does not beat the classical models.** Chronos-2
+  + return, fine-tuned once a year on the 13 series up to 31 December and used for the
+  next year only (`chronos_2_ret_ft_cal`; 1000 steps, the library's default learning rate
+  1e-6, about 7 minutes a year on one RTX 5070 Ti), beats its own zero-shot version on
+  every asset and proxy at 1 day over 2018–2026. The 1-day gain is 1–4% on the indices
+  and Bitcoin, and 14–31% on the series where the zero-shot model was miscalibrated: the
+  bond ETF (loss ratio 1.31 to 1.00 against the naive benchmark), emerging markets (1.41
+  to 0.97) and MSCI World. At 5 and 22 days the gain is 3–8%. Against the other models
+  it is a tie at 1 day: within 4% of `lhar` on 12 of 13 series, and 4–7% behind Chronos-3 +
+  return on the indices on Garman–Klass. At 5 and 22 days `lhar` stays ahead by 9–27%. On the unseen
+  window it keeps its gain over zero-shot Chronos-2 (median ratio 0.97–0.99 at 1 day).
+  Its share of 1-day cases in the Model Confidence Set is 62% over 2018–2026 and 92% over
+  2023–2026, the highest of any model in that window. A larger learning rate or more
+  steps is untested.
 - **No economic edge in volatility targeting.** Each evening the position is set to target
   / forecast volatility (cap 2x, 5 bp per unit of turnover, close-to-close forecasts,
   `results/tables/vol_targeting.csv`). GARCH and GJR-GARCH keep realized volatility
@@ -173,6 +187,7 @@ Volatility, scored with QLIKE; "best" means the Model Confidence Set at 10%, on 
 - [x] Fairness check: classical models with the same inputs and calibration
 - [x] Equal-weight combinations of foundation and classical models
 - [x] Volatility-targeting backtest
+- [x] Chronos-2 + return, fine-tuned year by year without look-ahead
 - [ ] Write-up
 
 *Research project, not investment advice.*

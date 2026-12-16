@@ -188,7 +188,10 @@ few points each time a model is added.
   `results/tables/vol_targeting.csv`). GARCH and GJR-GARCH keep realized volatility
   closest to target (mean gap 4.2 vol points over 2018–2026, against 4.8 for the
   combination and 5.1 for Chronos-3 with or without the return). Chronos-3 trades the
-  most (turnover 27–28x a year against 16–17x). No targeting strategy beats buy-and-hold
+  most (turnover 27–28x a year against 16–17x). The fine-tuned Chronos-2 + return and its
+  pair with `lhar` change nothing: 4.9 and 4.8 vol points, with the fine-tuned model alone
+  trading most of all (33x); the higher reliability in the Model Confidence Set does not
+  show up as tighter risk control. No targeting strategy beats buy-and-hold
   on Sharpe over this mostly rising market, and the Sharpe ratios of the forecasts lie
   within 0.07 of each other, against a standard error of about 0.36: better QLIKE does not
   show up as money here.

@@ -20,8 +20,9 @@ A reproducible benchmark that pits zero-shot and fine-tuned time-series foundati
 ## Design choices that make it honest
 
 - **Out-of-sample after pretraining.** Foundation models may have seen public market data during
-  pretraining. The test window starts after each model's documented training-data cutoff,
-  and results are also reported per model on the window it cannot have seen.
+  pretraining. Only Chronos-3 documents a training cutoff (2025-01-15); Chronos-2, the last
+  model released, came out in October 2025. Every result is therefore also reported on
+  November 2025 onward, a window no model can have seen.
 - **Rolling origin, no look-ahead.** Every forecast uses only data available at its origin date.
 - **Robust losses.** QLIKE and MSE for volatility (Patton, 2011), CRPS and pinball loss for
   distributions, Kupiec and Christoffersen tests for VaR.
@@ -63,34 +64,75 @@ Free daily data needs checking before it can score volatility forecasts.
 ```
 data/        downloaded prices (not committed)
 src/fmbench/
-  data.py      download and cache OHLC prices
-  targets.py   log returns, range-based variance proxies, multi-horizon targets
-  baselines.py classical models                       (runs on CPU)
-  evaluate.py  losses, tests, model confidence set    (runs on CPU)
-kaggle/      notebooks that run the foundation models on a free GPU and
-             write forecasts in the same parquet schema as the baselines
-forecasts/   one parquet file per model: date, asset, horizon, point, quantiles
+  data.py           download and cache OHLC prices
+  targets.py        log returns, range-based variance proxies, multi-horizon targets
+  baselines.py      classical models                               (CPU)
+  export.py         series and forecast origins for the GPU run
+  fm_postprocess.py raw foundation-model output -> forecasts/, raw and calibrated
+  evaluate.py       losses against the realized targets            (CPU)
+  significance.py   Diebold–Mariano tests and Model Confidence Sets
+  figures.py        figures in results/figures/
+colab/       notebook that runs the foundation models on a free Colab T4 GPU
+kaggle/      run_fm.py (the GPU script) and its inputs and outputs; the folder name is
+             historical, the same script runs on Colab
+forecasts/   one parquet file per model, in one shared schema (not committed)
 results/     tables and figures
 ```
 
 Producers and evaluator are decoupled: any model that writes the forecast schema can join the benchmark.
 
+Each foundation model enters twice: `_raw`, the zero-shot forecast as produced, and `_cal`,
+the same forecast times a scale factor learned on past origins only, as the classical
+models get.
+
 ## Quickstart
 
 ```bash
 uv sync
-uv run python -m fmbench.data        # download prices into data/
-uv run python -m fmbench.baselines   # classical forecasts into forecasts/ (~15 min on a laptop CPU)
+uv run python -m fmbench.data            # download prices into data/
+uv run python -m fmbench.baselines       # classical forecasts into forecasts/ (~15 min on a laptop CPU)
+uv run python -m fmbench.export          # series and origins into kaggle/dataset/
 ```
+
+Then open `colab/run_fm_colab.ipynb` in Colab on a T4 GPU, upload `kaggle/fm_forecasts/run_fm.py`
+and the two parquet files in `kaggle/dataset/`, and run it. Unzip its output into
+`kaggle/fm_forecasts/output/`, then:
+
+```bash
+uv run python -m fmbench.fm_postprocess  # raw and calibrated foundation-model forecasts
+uv run python -m fmbench.evaluate        # losses
+uv run python -m fmbench.significance    # DM tests and MCS into results/tables/
+uv run python -m fmbench.figures         # results/figures/
+```
+
+## Results so far
+
+Volatility, scored with QLIKE; "best" means the Model Confidence Set at 10%, on both proxies
+(`results/tables/mcs_robust.csv`).
+
+- **Equity indices, 1 day: GJR-GARCH.** It is often the only model in the set on the S&P 500,
+  Nasdaq, Euro Stoxx 50, FTSE MIB and SWDA over 2018–2026. It is the one model that knows
+  the sign of each return, and volatility rises more after a fall than after a rise.
+- **Bitcoin: calibrated foundation models.** Chronos-3 and TimesFM 2.5 lead at 1 day.
+- **Longer horizons and recent years: no clear winner.** At 5 and 22 days, and over
+  2023–2026, the set widens and calibrated foundation models are usually in it.
+- **No sign of memorization.** On November 2025 onward, a window no foundation model can have
+  seen, the calibrated foundation models do not lose ground.
+- **Calibration helps more than it hurts.** Over 468 comparisons (window × asset × proxy ×
+  horizon × model), the calibrated forecast is in the set and the raw one is not in 98 cases;
+  the reverse happens in 32, mostly on the bond ETF (CSBGE7) and SWDA.
+
+In progress: Chronos-2 and Chronos-3 runs that also see the daily return as a past-only
+covariate, to test whether the sign of the return is what the zero-shot runs miss.
 
 ## Status
 
 - [x] Data download and targets
 - [x] Classical baselines (historical, EWMA, GARCH, GJR-GARCH, log-HAR)
 - [x] Foundation-model forecasts: Chronos-Bolt, Chronos-2, Chronos-3, TimesFM 2.5, zero-shot
-  (Kaggle kernel or `colab/run_fm_colab.ipynb` on a free Colab T4)
-- [ ] Scoring each foundation model after its training-data cutoff
+- [x] Scoring on the window no foundation model can have seen (November 2025 onward)
 - [x] Evaluation and statistical tests (QLIKE, VaR breaches, Diebold–Mariano, Model Confidence Set)
+- [ ] Chronos-2 and Chronos-3 with the daily return as covariate (running)
 - [ ] Volatility-targeting backtest
 - [ ] Write-up
 

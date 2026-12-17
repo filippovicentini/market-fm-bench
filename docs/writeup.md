@@ -2,7 +2,7 @@
 
 *A benchmark of Chronos and TimesFM against GARCH and HAR on eight markets, 2018–2026*
 
-<!-- Draft. Pending: the LoRA fine-tuning run (chronos_2_ret_ft_lora). Check every number
+<!-- Draft. Check every number
 quoted from other papers against their full text before publishing (docs/related_work.md). -->
 
 ## In short
@@ -27,7 +27,7 @@ has five parts:
 3. **Fine-tuning fixes calibration, not skill.** Refitting Chronos-2 each year on the data
    available then repairs the series where it was badly miscalibrated. It still does not
    beat log-HAR. A larger learning rate memorises the 13 training series and makes things
-   worse.
+   worse; training only low-rank adapters (LoRA) avoids that but gains nothing more.
 4. **Combining is the safest choice.** The average of the fine-tuned foundation model and
    log-HAR is in the set of best models in 85–100% of cases at every horizon, more often
    than any single model. It is not more accurate than the best single model chosen after
@@ -244,7 +244,18 @@ zero-shot model. The damage is worst in the early years, when each fit has the l
 and the final training loss rises year after year as the data grow. With only 11–13
 series to learn from, the model memorises them.
 
-<!-- LoRA results go here. -->
+**Training fewer weights avoids that.** LoRA trains small low-rank adapters in place of
+all the weights (the library's default configuration, at the learning rate the library
+recommends for it, 1e-5). Same yearly schedule, same 1,000 steps, about ten minutes a year.
+At the learning rate where full fine-tuning overfits, LoRA does not: it is 10–23% better
+than the full 1e-5 run over 2018–2026 and beats zero-shot Chronos-2 + return on every
+series at 1 day. But it is no better than full fine-tuning at the default rate. Over
+2018–2026 the two are within about 1% of each other in the median at every horizon; over
+2023–2026 LoRA is slightly but consistently behind (1.4% at 1 day, worse on all 13
+series). It also repairs the bond ETF less (loss ratio 1.07 against the naive benchmark,
+against 1.00). Against log-HAR the picture does not change: a tie at 1 day (within 4% on
+11 of 13 series) and 7–18% behind at 5 and 22 days. Two different ways of fine-tuning end
+in the same place, which suggests the limit is the 13 series, not the recipe.
 
 ### 5. Combining: the most reliable forecast, not the most accurate
 
@@ -393,7 +404,8 @@ produce.
   (calibration, fine-tuning). Their remaining weakness, mean reversion after shocks, is
   something the classical models are built to know.
 - **Fine-tuning on a handful of series is fragile.** At the default learning rate it
-  helps; at a learning rate ten times larger it overfits. Any fine-tuning result should
+  helps; at a learning rate ten times larger it overfits. LoRA is robust to the larger
+  rate but lands where the default run does. Any fine-tuning result should
   show the learning rate was not chosen on test data.
 
 ## Limitations
@@ -403,8 +415,9 @@ produce.
 - **Daily proxies.** Realized variance from intraday returns is a much less noisy target,
   and would let smaller differences show. Free intraday data of reliable quality is no
   longer available for these markets.
-- **One fine-tuning recipe.** Full fine-tuning at two learning rates and 1,000 steps. Other
-  schedules, more steps or more training series could change the picture.
+- **Two fine-tuning recipes.** Full fine-tuning at two learning rates and LoRA, all at
+  1,000 steps a year. Other schedules, more steps or more training series could change the
+  picture; that both recipes end at the same accuracy points to the number of series.
 - **Model selection.** Several models and settings were tried. The combination and the
   learning-rate check were added after earlier results were known; we report every
   variant we ran, including those that failed.
@@ -428,7 +441,7 @@ links are in [related_work.md](related_work.md).
 
 All code, tables and figures are in this repository. The classical models run on a laptop
 CPU in about 15 minutes. The foundation models run on a free Colab GPU or any recent
-NVIDIA card; fine-tuning takes about 70 minutes per variant on an RTX 5070 Ti. The
+NVIDIA card; fine-tuning takes 70–100 minutes per variant on an RTX 5070 Ti. The
 [README](../README.md) lists every step.
 
 ## References

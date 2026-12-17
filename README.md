@@ -117,7 +117,7 @@ uv run python -m fmbench.november        # the November 2026 sell-off
 
 Volatility, scored with QLIKE; "best" means the Model Confidence Set at 10%, on both proxies
 (`results/tables/mcs_robust.csv`). Which models make the set depends on which models are in
-the comparison: the shares below are with all 29 forecasts compared, and they move by a
+the comparison: the shares below are with all 31 forecasts compared, and they move by a
 few points each time a model is added.
 
 - **Equity indices, 1 day, zero-shot: GJR-GARCH.** Among the classical and zero-shot models
@@ -146,7 +146,7 @@ few points each time a model is added.
   best of its single models in each series (median loss ratio 0.997 over 2018–2026),
   without knowing in advance which one that is. At 1 day it is in the Model Confidence Set
   in 77% of asset-proxy cases over 2018–2026 (85% over 2023–2026), against 77% (62%) for
-  Chronos-3 + return, 62% (54%) for GJR-GARCH and 38% (46%) for `lhar`. The classical-only
+  Chronos-3 + return, 62% (54%) for GJR-GARCH and 38% (54%) for `lhar`. The classical-only
   control (`lhar` + GJR-GARCH) is in it in 54% (54%) and loses 1–2% to the best single
   model: the foundation model adds errors the classical
   models do not share. At 5 and 22 days the pairs with Chronos-3 lose to `lhar` alone.
@@ -173,6 +173,17 @@ few points each time a model is added.
   sees the least data, and the final training loss rises year by year as the data grow:
   with 11–13 series the model memorizes its training windows. A gentle fine-tune is the
   useful one here.
+- **LoRA: no overfitting, and no gain.** Training only low-rank adapters
+  (`chronos_2_ret_ft_lora_cal`; the library's default LoRA configuration at its
+  recommended learning rate 1e-5, same yearly schedule, about 10 minutes a year) does not
+  overfit at the rate where full fine-tuning does: it is 10–23% better than the 1e-5 full
+  run over 2018–2026 and beats zero-shot Chronos-2 + return on all 13 cases at 1 day.
+  Against the 1e-6 full run it is a tie: median loss ratio 0.99–1.00 at every horizon
+  over 2018–2026, slightly behind over 2023–2026 (1.01 at 1 day, worse in all 13 cases;
+  1.03–1.06 at 5 and 22 days), and it repairs the bond ETF less (1.07 against the naive
+  benchmark, against 1.00). Against `lhar`: within 4% on 11 of 13 cases at 1 day, 7–18%
+  behind at 5 and 22 days. Two fine-tuning recipes reach the same accuracy, so more
+  fine-tuning experiments on these 13 series are not pursued.
 - **Fine-tuned plus `lhar`: the most reliable forecast at every horizon, but not more
   accurate than the best single model.** The equal-weight average of the fine-tuned
   Chronos-2 + return and `lhar` (`combo_ft_lhar`) beats both of its parts at 1 day (median
@@ -250,7 +261,7 @@ few points each time a model is added.
 - [x] Losses by volatility regime at the origin
 - [x] Case study of the November 2026 sell-off
 - [x] Chronos-2 + return, fine-tuned year by year without look-ahead (learning rate 1e-6;
-  1e-5 overfits)
-- [ ] Write-up: draft in [docs/writeup.md](docs/writeup.md); LoRA fine-tuning pending
+  1e-5 overfits; LoRA ties with the 1e-6 run)
+- [ ] Write-up: draft in [docs/writeup.md](docs/writeup.md)
 
 *Research project, not investment advice.*

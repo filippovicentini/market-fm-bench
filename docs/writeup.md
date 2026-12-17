@@ -13,7 +13,8 @@ forecasting is a hard test for them. It has a forty-year tradition of specialise
 GARCH and HAR above all, and a clear way to score a forecast.
 
 We forecast the daily volatility of eight markets 1, 5 and 22 trading days ahead, every day
-from 2018 to December 2026. We compare five foundation models with six classical ones, and
+from 2018 to December 2026. We compare four foundation models, zero-shot
+and in several improved variants, with five classical models and a naive benchmark, and
 judge the differences with Diebold–Mariano tests and the Model Confidence Set. The answer
 has six parts:
 
@@ -40,9 +41,10 @@ has six parts:
    risk closest to target, and the Sharpe ratios of all forecasts are statistically
    indistinguishable.
 
-The weak point of the foundation models is specific. After a volatility shock they expect
-the turbulence to last, while the classical models build in the mean reversion that
-usually follows.
+The weak point of the foundation models is specific, and it shows up in every test: they
+are slow to follow volatility up, and once it is high they expect it to stay high. The
+classical models react to a fall in prices the same evening and build in the mean
+reversion that usually follows a shock.
 
 ## The question
 
@@ -101,7 +103,7 @@ against, and the target at horizon *h* is the sum of the proxy over the next *h*
 | Classical | EWMA (RiskMetrics), GARCH(1,1), GJR-GARCH(1,1), HAR, log-HAR with leverage |
 | Foundation, zero-shot | Chronos-Bolt Base, Chronos-2, Chronos-3 Base, TimesFM 2.5 |
 | Foundation, with the return | Chronos-2 and Chronos-3 with the daily return as a past covariate |
-| Foundation, fine-tuned | Chronos-2 with the return, refitted each January |
+| Foundation, fine-tuned | Chronos-2 with the return, refitted each January (all weights, or LoRA adapters) |
 | Combinations | equal-weight averages of a foundation and a classical model |
 
 The foundation models read the last 512 days of the log proxy. For each forecast we take
@@ -147,8 +149,9 @@ A difference in average loss is not a result until it survives a test. We use tw
 - **The Model Confidence Set** (Hansen, Lunde & Nason, 2011) at 10%: the set of models that
   cannot be told apart from the best one.
 
-The test windows are 2018–2026 (about 3,200 origins per series), 2023–2026 (about 1,400)
-and November 2025 onward (about 400).
+The test windows are 2018–2026 (about 2,250 daily origins per series; 3,260 for Bitcoin,
+which trades every day, and fewer for the two ETFs with shorter histories), 2023–2026
+(about 990) and November 2025 onward (about 275).
 
 ## Results
 
@@ -163,7 +166,7 @@ Median loss ratio against the naive benchmark over the 13 series (lower is bette
 | GJR-GARCH | **0.90** | 0.78 | 0.70 |
 | HAR | 0.95 | 0.79 | 0.71 |
 | Log-HAR with leverage | 0.91 | **0.72** | **0.68** |
-| Chronos-Bolt | 0.96 | 0.83 | 0.87 |
+| Chronos-Bolt | 0.95 | 0.83 | 0.87 |
 | Chronos-2 | 0.95 | 0.86 | 0.88 |
 | Chronos-3 | 0.93 | 0.80 | 0.82 |
 | TimesFM 2.5 | 0.94 | 0.82 | 0.82 |
@@ -179,8 +182,9 @@ days the best zero-shot model loses about 20% more than log-HAR.
 
 ![Loss ratios by model and asset](../results/figures/loss_heatmap.png)
 
-*Left: 1-day loss ratios against the naive benchmark, 2018–2026. Right: the week after the
-5 November 2026 sell-off, a case study too short for tests.*
+*Loss ratios against the naive benchmark; indices and Bitcoin on Garman–Klass, ETFs on
+close-to-close. Left: 1 day ahead, 2018–2026. Right: 5 days ahead from origins in November
+2026, a case study too short for tests.*
 
 Zero-shot errors are not spread evenly. On the bond ETF and the emerging-markets ETF the
 zero-shot models lose to the naive benchmark (ratios 1.02–1.70), because the level of
@@ -188,8 +192,9 @@ their forecasts is off. On Bitcoin, the calibrated Chronos-3 and TimesFM 2.5 lea
 
 ### 2. The leverage effect explains most of the gap
 
-At 1 day on equity indices, GJR-GARCH is often the only model in the Model Confidence Set.
-It is also the only model that knows the sign of each return. If that is why it wins, a
+At 1 day on equity indices, among the classical and zero-shot models, GJR-GARCH is often
+the only one in the Model Confidence Set. It is also the only one that knows the sign of
+each return. If that is why it wins, a
 foundation model given the same information should catch up.
 
 Chronos-2 and Chronos-3 accept *past covariates*: extra series they can read but do not
@@ -224,7 +229,8 @@ Fine-tuning adapts a pretrained model to new data. Here it must not look ahead, 
 fine-tune Chronos-2 + return ten times: each January from 2017 to 2026, on all 13 series
 up to 31 December, and use each model only for the year that follows. Each fit takes
 1,000 steps at the library's default learning rate (1e-6), about seven minutes on one
-consumer GPU (RTX 5070 Ti). Chronos-3 cannot be fine-tuned with the current library.
+consumer GPU (RTX 5070 Ti). Chronos-3 cannot be fine-tuned with the current library
+(chronos-forecasting 3.0.0).
 
 The fine-tuned model beats its zero-shot version on every series at 1 day. The size of the
 gain depends on how wrong the zero-shot model was:
@@ -369,8 +375,9 @@ strategy beats buy-and-hold on Sharpe over this mostly rising market, and the di
 between forecasts (at most 0.07) are far below the standard error of a Sharpe ratio over
 nine years (about 0.36).
 
-The two rankings differ for a reason. QLIKE rewards getting each day's level right. Volatility targeting
-rewards forecasts that are also smooth, since every change in the forecast is a trade.
+The two rankings differ for a reason. QLIKE rewards getting each day's level right.
+Volatility targeting rewards forecasts that are also smooth, since every change in the
+forecast is a trade.
 
 ### 9. No sign of memorisation
 
@@ -403,13 +410,14 @@ test.
 
 **Every model forecast too little during the shock and too much after it.** In the shock
 phase the median forecast variance of every model but the naive one was 16–30% below what
-was realized; after it, 24–44% above. That is what a fast shock does to any forecast built from the past. The
-differences are in how much, and in how quickly each model reacted.
+was realized; after it, 24–44% above. That is what a fast shock does to any forecast
+built from the past. The differences are in how much, and in how quickly each model
+reacted.
 
 **Without the return, a foundation model barely reacts to a crash.** On the evening of 5
 November, zero-shot Chronos-3 raised its forecast for the Nasdaq's next-day volatility by
-15% on the Garman–Klass proxy, where the crash day looks mild (see the Setup section). GJR-GARCH raised it by 73%.
-With the return as an input, Chronos-3 raised it by 97%:
+15% on the Garman–Klass proxy, where the crash day looks mild (see the Setup section).
+GJR-GARCH raised it by 73%. With the return as an input, Chronos-3 raised it by 97%:
 
 | Evening of | Series | GJR-GARCH | Log-HAR | Chronos-3 | Chronos-3 + return | Fine-tuned |
 |---|---|---|---|---|---|---|
@@ -429,8 +437,9 @@ fine-tuning to 8%. Over the same days GJR-GARCH lost 11% to log-HAR.
 highest forecasts (44% too high in the median) and lost 28% to log-HAR. Chronos-3 + return
 was the closest to the realized level and slightly better than log-HAR (loss ratio 0.97).
 At 1 day, then, Chronos-3 + return did not overshoot more than the classical models after
-this shock; the fine-tuned model overshot about as much as GJR-GARCH (42%). The overshoot found in section 6 is a 22-day effect,
-and two weeks of data after the shock are too few to see it.
+this shock; the fine-tuned model overshot about as much as GJR-GARCH (42%). The
+overshoot found in section 6 is a 22-day effect, and two weeks of data after the shock
+are too few to see it.
 
 **The combination was the most even.** The average of the fine-tuned model and log-HAR
 stayed within 1% of log-HAR in every phase (0.99–1.01), as the full-sample results
@@ -438,9 +447,9 @@ predict.
 
 **Bitcoin's fall on 4 December is a warning about fine-tuning.** After a 15% fall the
 fine-tuned model *lowered* its Garman–Klass forecast by 22% and left its close-to-close
-forecast unchanged, while every other model raised both. One event proves little, but it is the
-kind of behaviour a fine-tune on 13 series, 11 of them far calmer than Bitcoin, can
-produce.
+forecast unchanged, while every other model raised both. One event proves little, but it
+is the kind of behaviour a fine-tune on 13 series, 11 of them far calmer than Bitcoin,
+can produce.
 
 ## What this means
 
@@ -456,8 +465,12 @@ produce.
   something the classical models are built to know.
 - **Fine-tuning on a handful of series is fragile.** At the default learning rate it
   helps; at a learning rate ten times larger it overfits. LoRA is robust to the larger
-  rate but lands where the default run does. Any fine-tuning result should
-  show the learning rate was not chosen on test data.
+  rate but lands where the default run does. Any fine-tuning result should show the
+  learning rate was not chosen on test data.
+- **For risk, calibrate the tails on past data, whatever the model.** A normal quantile on
+  any of these forecasts understates the 1% VaR; a past-only conformal step fixes the
+  coverage for all of them. It cannot make a slow forecast fast, so check that breaches
+  do not cluster.
 
 ## Limitations
 
@@ -469,9 +482,15 @@ produce.
 - **Two fine-tuning recipes.** Full fine-tuning at two learning rates and LoRA, all at
   1,000 steps a year. Other schedules, more steps or more training series could change the
   picture; that both recipes end at the same accuracy points to the number of series.
-- **Model selection.** Several models and settings were tried. The combination and the
-  learning-rate check were added after earlier results were known; we report every
-  variant we ran, including those that failed.
+- **One run per fine-tuning setting.** Fine-tuning is random (the order of training
+  windows), and we did not repeat runs with other seeds. Differences of a few percent
+  between fine-tuned variants, such as LoRA against full fine-tuning, may be within that
+  noise; the overfitting at the larger learning rate is far larger.
+- **Model selection.** Several models and settings were tried. The combinations, the
+  learning-rate check, LoRA and the VaR backtests were added after earlier results were
+  known; we report every variant we ran, including those that failed.
+- **Volatility only.** We do not forecast returns, and the VaR is built from the variance
+  forecast, not from a forecast distribution of returns.
 - **Model Confidence Set membership depends on the models compared.** Adding a model moves
   the shares by a few points; the loss ratios do not move.
 

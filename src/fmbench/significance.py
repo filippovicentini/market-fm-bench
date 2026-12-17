@@ -33,8 +33,9 @@ SEED = 20261207
 WINDOWS = {
     "2018–2026": ("2018-01-01", None),
     "2023–2026": ("2023-01-01", None),
-    # After the last public release (Chronos-2, Oct 2025) and Chronos-3's documented
-    # training cutoff (2025-01-15): no foundation model can have seen these prices.
+    # After Chronos-3's documented training cutoff (2025-01-15) and the release of every
+    # other model (the last, Chronos-2, on 2025-10-20): no foundation model can have seen
+    # these prices.
     "Unseen: Nov 2025–2026": ("2025-11-01", None),
 }
 

@@ -2,8 +2,8 @@
 
 *A benchmark of Chronos and TimesFM against GARCH and HAR on eight markets, 2018–2026*
 
-<!-- Draft. Check every number
-quoted from other papers against their full text before publishing (docs/related_work.md). -->
+<!-- Draft. Sources checked on 2026-12-17 (docs/related_work.md): Brini and Goel et al. in
+full text, Nguyen from its abstract only. -->
 
 ## In short
 
@@ -130,10 +130,11 @@ Every forecast uses only data available at its origin date. Three places need ca
 - **Fine-tuning.** Each year's model is trained only on data up to 31 December of the year
   before and forecasts only that year.
 
-The foundation models may also have seen these prices during pretraining. Only Chronos-3
-documents a training cutoff (15 January 2025), and the last model to be released,
-Chronos-2, came out in October 2025. Every result is therefore also reported on November
-2025 onward, a window no model can have seen.
+The foundation models may also have seen these prices during pretraining. Chronos-3,
+released in December 2026, is the only one that documents a training cutoff (15 January
+2025); of the others, the last to be released was Chronos-2, on 20 October 2025. Every
+result is therefore also reported on November 2025 onward, a window no model can have
+seen.
 
 ### Scoring
 
@@ -497,12 +498,18 @@ can produce.
 ## Related work
 
 The closest study is Brini (2026), which compares nine zero-shot foundation models with
-HAR-type models on 50 assets using intraday realized variance. It finds that foundation
-models do not beat econometric models as a class, with the small TTM model narrowly the
-best. That study has no GARCH-type models and no covariates. Nguyen reports that zero-shot
-foundation models beat log-HAR but not GJR-GARCH on ETFs and cryptocurrencies, consistent
-with our first result. Goel et al. (2025) find that TimesFM beats HAR only after
-incremental fine-tuning. Our contribution is to test *why* the classical models win, by
+HAR-type and other econometric models on 50 assets, using realized variance from
+5-minute returns. It finds that foundation models do not beat econometric models as a
+class; the small TTM model is the only one ahead of log-HAR at every horizon, by 1–2%.
+Two of its findings match ours: TTM's edge comes mostly from the level of its forecasts
+and disappears when every model's level is adjusted, and fine-tuning TTM and Sundial
+(including with low-rank adapters) does not improve them consistently. That study has no
+GARCH-type models, and its foundation models see no covariates. Nguyen finds that in
+volatility targeting on 45 ETFs and cryptocurrencies, zero-shot foundation models beat
+log-HAR but not GJR-GARCH, in line with section 8. Goel et al. (2025) report that
+incremental fine-tuning is essential for TimesFM on 21 stock indices, and that the
+fine-tuned model outperforms the econometric models in Diebold–Mariano and
+Giacomini–White tests. Our contribution is to test *why* the classical models win, by
 giving a foundation model the missing input and the classical models the same inputs and
 calibration, and to evaluate on a window that pretraining cannot have seen. Notes and
 links are in [related_work.md](related_work.md).
@@ -523,7 +530,7 @@ NVIDIA card; fine-tuning takes 70–100 minutes per variant on an RTX 5070 Ti. T
 - Bollerslev, T. (1986). Generalized autoregressive conditional heteroskedasticity.
   *Journal of Econometrics*, 31(3), 307–327.
 - Brini, A. (2026). Forecasting realized volatility with time series foundation models: a
-  comparison with econometric benchmarks. arXiv:2607.05291.
+  comparison with econometric benchmarks. arXiv:2607.05291 (v2).
 - Christoffersen, P. F. (1998). Evaluating interval forecasts. *International Economic
   Review*, 39(4), 841–862.
 - Corsi, F. (2009). A simple approximate long-memory model of realized volatility.
@@ -540,8 +547,8 @@ NVIDIA card; fine-tuning takes 70–100 minutes per variant on an RTX 5070 Ti. T
   *Econometrica*, 79(2), 453–497.
 - Kupiec, P. H. (1995). Techniques for verifying the accuracy of risk measurement models.
   *Journal of Derivatives*, 3(2), 73–84.
-- Nguyen. Time-series foundation models and econometrics in volatility and tail-risk
-  forecasting. SSRN 7756621.
+- Nguyen, C. Time-series foundation models and econometrics in volatility and tail-risk
+  forecasting. SSRN working paper 7756621.
 - Patton, A. J. (2011). Volatility forecast comparison using imperfect volatility proxies.
   *Journal of Econometrics*, 160(1), 246–256.
 - Vovk, V., Gammerman, A., & Shafer, G. (2005). *Algorithmic Learning in a Random World*.

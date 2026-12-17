@@ -1,9 +1,10 @@
 # Related work and ideas to try
 
-Notes from a literature search on 2026-12-16. **Read status matters:** for Brini and Goel et al.
-only the first part of each paper was read verbatim, the rest through a summary; Nguyen
-only through a search-result abstract (SSRN blocks automated reading). Check every number
-against the full text before citing it in the write-up.
+Notes from a literature search on 2026-12-16, checked against the sources on 2026-12-17.
+**Read status:** Brini (v2) was read verbatim through Section 9 (appendices only in part);
+Goel et al. verbatim except Section 7.2–8 (Table 3, the test discussion and the
+conclusion), whose numbers stay unverified; Nguyen only through its abstract (SSRN blocks
+automated reading).
 
 ## Closest papers
 
@@ -16,27 +17,51 @@ against the full text before citing it in the write-up.
   TimesFM 2.5, Toto, Sundial, TTM) against HAR-family models, ARFIMA, MEM. **No GARCH or
   GJR-GARCH, no covariates.**
 - QLIKE, DM tests, MCS at 10%: the same toolkit as ours.
+- Foundation models get "a rolling context window of 1,000 daily realized volatility
+  observations as input, with no additional covariates" (TTM: 512).
 - Finding: foundation models do not beat econometrics as a class. TTM (<1M parameters) is
-  the only one below Log-HAR at every horizon, narrowly (QLIKE ratio about 0.98–0.99).
-  Model choice matters more than the foundation-vs-econometric choice.
-- Pretraining leakage: argued unlikely (finance is ≤1% of pretraining corpora; no break at
-  weight-file dates).
+  the only one below Log-HAR at every horizon: QLIKE ratio 0.984 / 0.989 / 0.988 at 1 / 5 /
+  22 days (Table 6). TimesFM 2.5: 0.997 / 1.060 / 1.149; Chronos-Bolt-B 1.065 / 1.088 / 1.180.
+- TTM's edge "comes mostly from the level of its forecasts, since it disappears when we
+  adjust the level of every model's forecasts" (daily and weekly horizons).
+- Fine-tuning TTM and Sundial (all weights, or LoRA on Sundial) on US stock volatility up to
+  2021 does not improve accuracy consistently in 2022–2026: the same as our fine-tuning.
+- MCS at 10% (range statistic, moving-block bootstrap, block 22, B = 10,000). TTM alone is in
+  the MCS for 100% of assets at every horizon (Table 8); with combinations in the candidate
+  set, 90 / 98 / 96% (Table 16).
+- Pretraining leakage: finance and economics are at most 0.09% of documented pretraining
+  observations (1.02% for Sundial); a split at each model's weight-file date finds no
+  effect (none of 27 tests significant at 5%).
 
 ### Nguyen, *Time-Series Foundation Models and Econometrics in Volatility and Tail-Risk Forecasting*
-[SSRN 7756621](https://papers.ssrn.com/sol3/papers.cfm?abstract_id=7756621). Abstract only.
+Cuong Nguyen, [SSRN 7756621](https://papers.ssrn.com/sol3/papers.cfm?abstract_id=7756621),
+year not confirmed. Abstract only.
 
-- Zero-shot Chronos-Bolt and TimesFM 2.5 against eight econometric models on 45 ETFs and
-  cryptocurrencies, with tail risk and volatility targeting.
-- Foundation models beat Log-HAR but **not GJR-GARCH**: consistent with our 1-day result on
-  equity indices.
+- Zero-shot Chronos-Bolt (small, tiny) and TimesFM 2.5 against eight econometric models
+  (random walk to GJR-GARCH) on 45 ETFs and cryptocurrencies, at daily, weekly and monthly
+  horizons, with tail risk and volatility targeting.
+- **In volatility targeting**, the foundation models beat Log-HAR but not GJR-GARCH or the
+  ex-ante best econometric model; the edge is mainly TimesFM's and disappears at the
+  monthly horizon. This is an economic result, not a forecast-accuracy one: it matches our
+  volatility-targeting result (GARCH models closest to target).
 
 ### Goel, Pasricha, Magris & Kanniainen (2025), *Foundation Time-Series AI Model for Realized Volatility Forecasting*
 [arXiv 2505.11163](https://arxiv.org/abs/2505.11163).
 
-- TimesFM 2.0 on 21 indices (Oxford-Man realized library, 2000–2021), 1 day ahead.
-- Zero-shot is not enough; **incremental fine-tuning** (linear probing, transformer layers
-  frozen, refit on each new block of data) makes it beat HAR, narrowly. Best variant:
-  log target, 64-day context.
+arXiv preprint, v1 only (16 May 2025).
+
+- TimesFM 2.0 on 21 indices (Oxford-Man Realized Library, 5-minute realized variance,
+  2000–2021), 1 day ahead; context 64, 128 or 512 days.
+- **Incremental fine-tuning**: "linear probing where only the core layer parameters were
+  updated, but the transformer layers were kept fixed", refit three times on successive
+  blocks of data. The abstract calls it "essential" and says the fine-tuned variants
+  "statistically outperform traditional models" (Diebold–Mariano, Giacomini–White).
+- The zero-shot model is "a reasonable baseline"; with a 512-day context it "performs well
+  in Qlike and sMAPE", with shorter contexts it is weaker.
+- Best overall: log target, 64-day context, fine-tuned (TFM64IL-log). The text is not
+  consistent on which model is best under QLIKE (TFM64IL-log in one place, TFM512PT and
+  TFM512IL in another), and Table 3's numbers were not read verbatim: do not quote a
+  QLIKE gain over HAR from this paper.
 
 ### Also relevant
 - Rahimikia, Ni & Wang (2025), [arXiv 2511.18578](https://arxiv.org/abs/2511.18578): on

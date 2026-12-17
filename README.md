@@ -20,8 +20,8 @@ A reproducible benchmark that pits zero-shot and fine-tuned time-series foundati
 ## Design choices that make it honest
 
 - **Out-of-sample after pretraining.** Foundation models may have seen public market data during
-  pretraining. Only Chronos-3 documents a training cutoff (2025-01-15); Chronos-2, the last
-  model released, came out in October 2025. Every result is therefore also reported on
+  pretraining. Only Chronos-3 (released December 2026) documents a training cutoff
+  (2025-01-15); of the others, the last released was Chronos-2, on 20 October 2025. Every result is therefore also reported on
   November 2025 onward, a window no model can have seen.
 - **Rolling origin, no look-ahead.** Every forecast uses only data available at its origin date.
 - **Robust losses.** QLIKE and MSE for volatility (Patton, 2011), pinball loss,

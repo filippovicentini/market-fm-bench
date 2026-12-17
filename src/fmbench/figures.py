@@ -15,7 +15,7 @@ from matplotlib.colors import LinearSegmentedColormap, LogNorm
 
 from fmbench.baselines import series_for
 from fmbench.data import UNIVERSE
-from fmbench.evaluate import load_forecasts, loss_table, primary, var_hits, with_realized
+from fmbench.evaluate import load_forecasts, loss_table, primary, with_realized
 
 OUT = Path(__file__).resolve().parents[2] / "results" / "figures"
 
@@ -181,27 +181,54 @@ def loss_heatmap(df: pd.DataFrame, which: str = "primary") -> Path:
     return path
 
 
-def var_backtest(df: pd.DataFrame) -> Path:
-    """How often next-day losses breach each model's 1% and 5% Value-at-Risk."""
-    models = ["historical", "ewma", "garch", "gjr_garch"]
-    fig, axes = plt.subplots(1, 2, figsize=(10, 3.8))
-    for ax, (level, nominal) in zip(axes, [("q01", 1.0), ("q05", 5.0)]):
-        hits = var_hits(df, level).reindex(models) * 100
-        y = np.arange(len(models))
-        ax.barh(y, hits, height=0.55, color=SLOT[0])
-        ax.axvline(nominal, color=INK, lw=1, ls="--")
-        ax.text(nominal, -0.6, f" target {nominal:.0f}%", color=INK, fontsize=9, va="bottom")
-        for yi, v in zip(y, hits):
-            ax.text(v, yi, f" {v:.2f}%", va="center", fontsize=9, color=INK)
-        ax.set_yticks(y, [MODEL_LABEL[m] for m in models])
-        ax.set_ylim(len(models) - 0.5, -0.9)  # top to bottom, with room for the target label
-        ax.grid(axis="y", visible=False)
-        ax.set_xlim(0, max(hits.max(), nominal) * 1.25)
-        ax.set_title(f"{nominal:.0f}% Value-at-Risk", fontsize=11)
-        ax.set_xlabel("Days with a loss beyond VaR (%)")
-    fig.suptitle("VaR backtest: breach rate vs target, all assets, 2018–2026",
+def var_backtest() -> Path:
+    """1% VaR from each model's variance forecast: coverage, and clustering of breaches.
+
+    Reads results/tables/var_tests.csv (fmbench.risk): run that first.
+    """
+    models = ["historical", "ewma", "garch", "gjr_garch", "lhar",
+              "chronos_bolt_base_cal", "chronos_2_cal", "timesfm_2p5_cal", "chronos_3_base_cal",
+              "chronos_2_ret_cal", "chronos_3_base_ret_cal", "chronos_2_ret_ft_cal",
+              "combo_ft_lhar"]
+    labels = {**MODEL_LABEL, "combo_ft_lhar": "Fine-tuned + HAR-lev., average"}
+    v = pd.read_csv(OUT.parent / "tables" / "var_tests.csv")
+    v = v[(v.window == "2018–2026") & (v.level == "q01") & v.model.isin(models)]
+    rate = v.groupby(["method", "model"]).rate.median().unstack(0).reindex(models) * 100
+    conf = v[v.method == "conformal"].set_index("model")
+    clustered = (conf.ind_p < 0.05).groupby(level=0).sum().reindex(models)
+    n_assets = conf.asset.nunique()
+
+    y = np.arange(len(models))
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 5.6), sharey=True,
+                                   gridspec_kw={"width_ratios": [1.3, 1]})
+    for method, color, fill, name in [("normal", SLOT[0], "white", "Normal quantile"),
+                                      ("conformal", SLOT[1], SLOT[1], "Conformal (past-only)")]:
+        ax1.scatter(rate[method], y, s=46, color=fill, edgecolor=color, linewidth=1.6,
+                    zorder=3, label=name)
+    ax1.hlines(y, rate.min(axis=1), rate.max(axis=1), color=GRID, lw=2, zorder=1)
+    ax1.axvline(1.0, color=INK, lw=1, ls="--")
+    ax1.text(1.0, -0.9, " target 1%", color=INK, fontsize=9, va="bottom")
+    ax1.set_yticks(y, [labels[m] for m in models])
+    ax1.set_ylim(len(models) - 0.5, -1.2)
+    ax1.set_xlabel("Days with a loss beyond the 1% VaR (%, median of 8 assets)")
+    ax1.grid(axis="y", visible=False)
+    ax1.legend(loc="lower right", frameon=False, fontsize=9)
+    ax1.set_title("Coverage: conformal brings every model near target", fontsize=11, loc="left")
+
+    ax2.barh(y, clustered, height=0.55, color=SLOT[1])
+    for yi, c in zip(y, clustered):
+        ax2.text(c, yi, f" {c}", va="center", fontsize=9, color=INK)
+    ax2.set_xlim(0, n_assets)
+    ax2.set_xlabel(f"Assets of {n_assets} with clustered breaches (conformal)")
+    ax2.grid(axis="y", visible=False)
+    ax2.set_title("Clustering: conformal cannot fix it", fontsize=11, loc="left")
+
+    fig.suptitle("1-day 1% Value-at-Risk built from each variance forecast, 2019–2026",
                  x=0.01, ha="left", fontweight="bold", fontsize=12)
-    fig.tight_layout()
+    fig.text(0.01, 0.005, "Clustering: Christoffersen independence test rejected at 5%. "
+             "Close-to-close returns; one common sample of origins per asset.",
+             color=INK2, fontsize=8.5)
+    fig.tight_layout(rect=(0, 0.03, 1, 0.97))
     path = OUT / "var_backtest.png"
     fig.savefig(path)
     plt.close(fig)
@@ -214,7 +241,7 @@ def main() -> None:
     print(november_shock(df))
     print(loss_heatmap(df, "primary"))
     print(loss_heatmap(df, "cc"))
-    print(var_backtest(df))
+    print(var_backtest())
 
 
 if __name__ == "__main__":

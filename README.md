@@ -9,11 +9,11 @@ A reproducible benchmark that pits zero-shot and fine-tuned time-series foundati
 ## Research questions
 
 1. **Returns.** Can foundation models forecast daily/weekly returns better than a random walk?
-   (Prior: almost certainly not. Showing this rigorously is itself a result.)
+   Not pursued: the prior is almost certainly not, and the GPU budget went to volatility.
 2. **Volatility.** Do they forecast realized volatility better than GARCH and HAR, which are
    built specifically for it?
-3. **Risk.** Are their forecast quantiles calibrated? Do they pass standard Value-at-Risk backtests?
-   Does conformal prediction fix them when they are not?
+3. **Risk.** Does a Value-at-Risk built from their volatility forecasts pass standard
+   backtests? Does conformal prediction fix it when it does not?
 4. **Economic value.** Does a better volatility forecast improve a volatility-targeted
    ETF portfolio (Sharpe, drawdown, turnover)?
 
@@ -24,8 +24,8 @@ A reproducible benchmark that pits zero-shot and fine-tuned time-series foundati
   model released, came out in October 2025. Every result is therefore also reported on
   November 2025 onward, a window no model can have seen.
 - **Rolling origin, no look-ahead.** Every forecast uses only data available at its origin date.
-- **Robust losses.** QLIKE and MSE for volatility (Patton, 2011), CRPS and pinball loss for
-  distributions, Kupiec and Christoffersen tests for VaR.
+- **Robust losses.** QLIKE and MSE for volatility (Patton, 2011), pinball loss,
+  Kupiec and Christoffersen tests for VaR.
 - **Significance, not leaderboards.** Diebold–Mariano tests and the Model Confidence Set
   (Hansen, Lunde & Nason, 2011) decide which models are actually distinguishable. The DM test
   uses a data-dependent Newey–West bandwidth (Andrews, 1991): a fixed lag rule rejected a true
@@ -74,6 +74,7 @@ src/fmbench/
   backtest.py       volatility-targeting backtest
   regimes.py        losses split by the volatility regime at the origin
   november.py       case study: the November 2026 sell-off, phase by phase
+  risk.py           Value-at-Risk backtests, normal and conformal
   significance.py   Diebold–Mariano tests and Model Confidence Sets
   figures.py        figures in results/figures/
 colab/       notebook that runs the foundation models on a free Colab T4 GPU
@@ -107,6 +108,7 @@ uv run python -m fmbench.fm_postprocess  # raw and calibrated foundation-model f
 uv run python -m fmbench.combine         # equal-weight combinations
 uv run python -m fmbench.evaluate        # losses
 uv run python -m fmbench.significance    # DM tests and MCS into results/tables/
+uv run python -m fmbench.risk            # VaR backtests (needed by the VaR figure)
 uv run python -m fmbench.figures         # results/figures/
 uv run python -m fmbench.backtest        # volatility targeting into results/tables/
 uv run python -m fmbench.regimes         # who wins in calm and turbulent markets
@@ -225,6 +227,22 @@ few points each time a model is added.
   fine-tuned model overshot about as much as GJR-GARCH. The combination with `lhar` stayed within 1% of
   `lhar` in every phase. On Bitcoin's 15% fall of 4 December the fine-tuned model lowered
   its Garman–Klass forecast by 22% while every other model raised it.
+- **Value-at-Risk: a conformal step fixes coverage, not clustering.** Every model's 1-day
+  close-to-close variance forecast is turned into a 1% and 5% VaR, with a normal quantile
+  or with a past-only conformal quantile of standardized returns (`risk.py`,
+  `results/tables/var_tests.csv`, `results/figures/var_backtest.png`; common sample from
+  early 2019). With the normal quantile almost every model breaches the 1% VaR too often
+  (median 1.9–2.1% of days; Kupiec rejects in 6–8 of 8 assets), `lhar` less (1.3%) because
+  its level runs higher, which makes it too cautious at 5% (3.9%). GJR-GARCH with its own
+  Student-t quantiles breaches on 1.6% of days. The conformal step brings every model to
+  1.1–1.4% and 5.0–5.1%. But the zero-shot foundation models' 1% breaches cluster
+  (Christoffersen independence rejected in 3–5 of 8 assets, against 0 for GJR-GARCH and
+  `lhar`): they react late to a rise in volatility. The return covariate and fine-tuning
+  reduce this to 2–4 of 8, `combo_ft_lhar` to 1. By pinball loss `lhar` and `combo_ft_lhar`
+  lead (0.98–0.99 of native GJR-GARCH at 1%), the fine-tuned and return-aware foundation
+  models are 2–5% behind, the zero-shot ones 6–12%; at 5% the zero-shot ones are
+  significantly worse than GJR-GARCH in 6 of 8 assets. The unseen window has 0–10 breaches
+  per asset at 1% (median 3), too few to test.
 - **No economic edge in volatility targeting.** Each evening the position is set to target
   / forecast volatility (cap 2x, 5 bp per unit of turnover, close-to-close forecasts,
   `results/tables/vol_targeting.csv`). GARCH and GJR-GARCH keep realized volatility
@@ -259,6 +277,7 @@ few points each time a model is added.
 - [x] Equal-weight combinations of foundation and classical models
 - [x] Volatility-targeting backtest
 - [x] Losses by volatility regime at the origin
+- [x] Value-at-Risk backtests (Kupiec, Christoffersen), normal and conformal
 - [x] Case study of the November 2026 sell-off
 - [x] Chronos-2 + return, fine-tuned year by year without look-ahead (learning rate 1e-6;
   1e-5 overfits; LoRA ties with the 1e-6 run)

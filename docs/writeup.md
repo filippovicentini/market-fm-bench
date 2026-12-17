@@ -15,7 +15,7 @@ GARCH and HAR above all, and a clear way to score a forecast.
 We forecast the daily volatility of eight markets 1, 5 and 22 trading days ahead, every day
 from 2018 to December 2026. We compare five foundation models with six classical ones, and
 judge the differences with Diebold–Mariano tests and the Model Confidence Set. The answer
-has five parts:
+has six parts:
 
 1. **Zero-shot, the foundation models are good but not the best.** They beat a naive
    forecast clearly, yet GJR-GARCH and a log-HAR model with leverage are ahead at every
@@ -32,7 +32,11 @@ has five parts:
    log-HAR is in the set of best models in 85–100% of cases at every horizon, more often
    than any single model. It is not more accurate than the best single model chosen after
    the fact.
-5. **None of this makes money.** In a volatility-targeting strategy the GARCH models keep
+5. **As risk forecasts they need a correction, and even then react late.** A Value-at-Risk
+   built from any model's forecast with a normal quantile is breached too often. A
+   past-only conformal correction fixes that for every model, but the foundation models'
+   breaches still come in clusters, which the classical models' do not.
+6. **None of this makes money.** In a volatility-targeting strategy the GARCH models keep
    risk closest to target, and the Sharpe ratios of all forecasts are statistically
    indistinguishable.
 
@@ -296,7 +300,53 @@ builds in the mean reversion that usually follows a shock. A classical model has
 property by construction; a foundation model has to learn it, and fine-tuning on 13 series
 does not teach it.
 
-### 7. No economic value
+### 7. Value-at-Risk: usable after a correction, but breaches cluster
+
+A volatility forecast is often used to set a Value-at-Risk (VaR): the loss that should be
+exceeded on only 1% (or 5%) of days. The foundation models forecast variance, not the
+distribution of returns, so we build the 1-day VaR the same way for every model from its
+close-to-close variance forecast, in two ways:
+
+- **Normal:** the normal quantile times the forecast volatility.
+- **Conformal:** the empirical quantile of past returns divided by the volatility that was
+  forecast for them, over the last 500 days (split conformal prediction on a normalised
+  score, also known as filtered historical simulation). It uses past data only.
+
+Each VaR is checked with the Kupiec (1995) test, which asks whether breaches happen on 1%
+of days, and the Christoffersen (1998) test, which asks whether they arrive independently
+or in clusters. VaR forecasts are compared with the pinball loss. Each asset is scored on
+one common sample of dates; the burn-in periods move its start to early 2019.
+
+**With a normal quantile every model breaches too often at 1%**, because daily returns
+have fatter tails than the normal: a median of 1.9–2.1% of days for GARCH, GJR-GARCH and
+the foundation models, and the Kupiec test rejects in 6–8 of the 8 assets. Log-HAR with
+leverage breaches less (1.3%), but only because its forecasts run higher on average; at 5%
+the same level makes it too cautious (3.9% of days). GJR-GARCH with its own Student-t
+quantiles does better (1.6%) but is still rejected in 5 of 8 assets.
+
+**The conformal step brings every model close to target**: 1.1–1.4% of days at 1% and
+5.0–5.1% at 5%. Kupiec no longer rejects any classical model, and rejects the foundation
+models in 1–3 of 8 assets.
+
+**It does not fix clustering.** A breach cluster means the forecast was too low for
+several days in a row: the model reacted late to a rise in volatility. The Christoffersen
+independence test rejects the 1% conformal VaR in 3–5 of 8 assets for the zero-shot
+foundation models, against none for GJR-GARCH and log-HAR. The return covariate and
+fine-tuning reduce this to 2–4 of 8; the average of the fine-tuned model and log-HAR to 1.
+It is the same weakness seen in sections 6 and 10: a calibration can move the level of a
+forecast, but not the speed at which it reacts.
+
+![1% VaR from each variance forecast: coverage and clustering](../results/figures/var_backtest.png)
+
+**Accuracy follows the volatility results.** With the conformal VaR, log-HAR and its
+average with the fine-tuned model have the lowest pinball loss (0.98–0.99 of GJR-GARCH with
+its own quantiles, at 1%); the fine-tuned and return-aware foundation models are 2–5%
+behind and the zero-shot ones 6–12%. At 5% the zero-shot foundation models are
+significantly worse than GJR-GARCH (Diebold–Mariano, 5%) in 6 of 8 assets, the fine-tuned
+model in 2. On the unseen window each asset has 0–10 breaches at 1% (median 3), too few for
+these tests to say anything.
+
+### 8. No economic value
 
 Does a better forecast make money? Each evening a volatility-targeting strategy sets its
 position to *target volatility / forecast volatility*, capped at 2x, with 5 basis points of
@@ -321,7 +371,7 @@ nine years (about 0.36).
 The two rankings differ for a reason. QLIKE rewards getting each day's level right. Volatility targeting
 rewards forecasts that are also smooth, since every change in the forecast is a trade.
 
-### 8. No sign of memorisation
+### 9. No sign of memorisation
 
 On November 2025 onward, prices no model can have seen in pretraining, the calibrated
 foundation models do not lose ground to the classical ones, and every effect above
@@ -329,7 +379,7 @@ foundation models do not lose ground to the classical ones, and every effect abo
 level these tests can detect, the zero-shot results are not explained by pretraining on
 the test data.
 
-### 9. Case study: the November 2026 sell-off
+### 10. Case study: the November 2026 sell-off
 
 November 2026 is the sharpest test in the sample, and it falls after every model's
 pretraining data. It came in three steps:
@@ -454,6 +504,8 @@ NVIDIA card; fine-tuning takes 70–100 minutes per variant on an RTX 5070 Ti. T
   *Journal of Econometrics*, 31(3), 307–327.
 - Brini, A. (2026). Forecasting realized volatility with time series foundation models: a
   comparison with econometric benchmarks. arXiv:2607.05291.
+- Christoffersen, P. F. (1998). Evaluating interval forecasts. *International Economic
+  Review*, 39(4), 841–862.
 - Corsi, F. (2009). A simple approximate long-memory model of realized volatility.
   *Journal of Financial Econometrics*, 7(2), 174–196.
 - Corsi, F., & Renò, R. (2012). Discrete-time volatility forecasting with persistent
@@ -466,7 +518,11 @@ NVIDIA card; fine-tuning takes 70–100 minutes per variant on an RTX 5070 Ti. T
   model for realized volatility forecasting. arXiv:2505.11163.
 - Hansen, P. R., Lunde, A., & Nason, J. M. (2011). The model confidence set.
   *Econometrica*, 79(2), 453–497.
+- Kupiec, P. H. (1995). Techniques for verifying the accuracy of risk measurement models.
+  *Journal of Derivatives*, 3(2), 73–84.
 - Nguyen. Time-series foundation models and econometrics in volatility and tail-risk
   forecasting. SSRN 7756621.
 - Patton, A. J. (2011). Volatility forecast comparison using imperfect volatility proxies.
   *Journal of Econometrics*, 160(1), 246–256.
+- Vovk, V., Gammerman, A., & Shafer, G. (2005). *Algorithmic Learning in a Random World*.
+  Springer.

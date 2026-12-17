@@ -89,8 +89,16 @@ def november_shock(df: pd.DataFrame, asset: str = "^IXIC") -> Path:
     fig, ax = plt.subplots(figsize=(10, 5))
     ax.bar(realized.index, realized, width=0.8, color=NEUTRAL, label="Realized, Garman–Klass")
     # the close-to-close view of the same day: on straight-line crash days it sits far above
-    ax.scatter(abs_ret.index, abs_ret, s=22, facecolors="white", edgecolors=INK2, linewidths=1.2,
-               zorder=3, label="Realized, |close-to-close return|")
+    ax.scatter(
+        abs_ret.index,
+        abs_ret,
+        s=22,
+        facecolors="white",
+        edgecolors=INK2,
+        linewidths=1.2,
+        zorder=3,
+        label="Realized, |close-to-close return|",
+    )
     gk = df[(df.asset == asset) & (df.proxy == "gk") & (df.horizon == 1)]
     ends = []
     for color, m in zip(SLOT, models):
@@ -104,17 +112,41 @@ def november_shock(df: pd.DataFrame, asset: str = "^IXIC") -> Path:
     for lo, hi in itertools.pairwise(ends):
         hi[0] = max(hi[0], lo[0] + 6)
     for y, text, x in ends:
-        ax.annotate(text, (x, y), xytext=(6, 0), textcoords="offset points", va="center",
-                    color=INK, fontsize=9)
+        ax.annotate(
+            text,
+            (x, y),
+            xytext=(6, 0),
+            textcoords="offset points",
+            va="center",
+            color=INK,
+            fontsize=9,
+        )
     # event notes sit to the left of the bar they describe, clear of the forecast lines
-    for day, text, y in [("2026-11-05", "5 Nov: AI sell-off", 62), ("2026-11-23", "20–23 Nov: whipsaw", 112)]:
-        ax.annotate(text, (pd.Timestamp(day), y), xytext=(-10, 0), textcoords="offset points",
-                    ha="right", va="center", fontsize=8.5, color=INK2)
+    for day, text, y in [
+        ("2026-11-05", "5 Nov: AI sell-off", 62),
+        ("2026-11-23", "20–23 Nov: whipsaw", 112),
+    ]:
+        ax.annotate(
+            text,
+            (pd.Timestamp(day), y),
+            xytext=(-10, 0),
+            textcoords="offset points",
+            ha="right",
+            va="center",
+            fontsize=8.5,
+            color=INK2,
+        )
     ax.set_ylim(0, 125)
     ax.set_ylabel("Annualized volatility (%)")
     ax.set_title(f"{ASSET_LABEL[asset]}: realized volatility vs one-day-ahead forecasts", pad=22)
-    ax.text(0, 1.025, "Oct–Dec 2026. Each line is the forecast made the evening before.",
-            transform=ax.transAxes, color=INK2, fontsize=9)
+    ax.text(
+        0,
+        1.025,
+        "Oct–Dec 2026. Each line is the forecast made the evening before.",
+        transform=ax.transAxes,
+        color=INK2,
+        fontsize=9,
+    )
     ax.legend(loc="upper left", bbox_to_anchor=(0, -0.08), ncol=3, fontsize=9)
     ax.set_xlim(start - pd.Timedelta(days=1), end + pd.Timedelta(days=9))
     fig.autofmt_xdate(rotation=0, ha="center")
@@ -131,9 +163,11 @@ def loss_heatmap(df: pd.DataFrame, which: str = "primary") -> Path:
     which="cc" scores every asset on close-to-close, the robustness check.
     """
     df = primary(df) if which == "primary" else df[df["proxy"] == "cc"]
-    note = ("Indices and Bitcoin scored on Garman–Klass, ETFs on close-to-close."
-            if which == "primary" else "Robustness check: every asset scored on squared "
-            "close-to-close returns.")
+    note = (
+        "Indices and Bitcoin scored on Garman–Klass, ETFs on close-to-close."
+        if which == "primary"
+        else "Robustness check: every asset scored on squared close-to-close returns."
+    )
     panels = [
         ("2018–2026, 1 day ahead", loss_table(df, 1)),
         # 5 days, not 22: a 22-day target from a mid-November origin is not observed yet,
@@ -155,11 +189,23 @@ def loss_heatmap(df: pd.DataFrame, which: str = "primary") -> Path:
             for j, m in enumerate(models):
                 v = rel.iloc[i, j]
                 dark = v < 0.25 or v > 4
-                ax.text(j, i, f"{v:.2f}", ha="center", va="center", fontsize=9,
-                        color="white" if dark else INK,
-                        fontweight="bold" if m == best else "normal")
-        ax.set_xticks(range(len(models)), [MODEL_LABEL[m] for m in models], rotation=30,
-                      ha="right", rotation_mode="anchor")
+                ax.text(
+                    j,
+                    i,
+                    f"{v:.2f}",
+                    ha="center",
+                    va="center",
+                    fontsize=9,
+                    color="white" if dark else INK,
+                    fontweight="bold" if m == best else "normal",
+                )
+        ax.set_xticks(
+            range(len(models)),
+            [MODEL_LABEL[m] for m in models],
+            rotation=30,
+            ha="right",
+            rotation_mode="anchor",
+        )
         ax.axvline(len(CLASSICAL) - 0.5, color=INK, lw=1.5)  # classical | foundation
         ax.axvline(len(CLASSICAL) + len(FOUNDATION) - 0.5, color=INK, lw=1.5)  # | + return
         ax.set_yticks(range(len(assets)), [ASSET_LABEL[a] for a in assets])
@@ -168,12 +214,23 @@ def loss_heatmap(df: pd.DataFrame, which: str = "primary") -> Path:
         ax.set_xticks(np.arange(len(models) + 1) - 0.5, minor=True)
         ax.set_yticks(np.arange(len(assets) + 1) - 0.5, minor=True)
         ax.grid(which="minor", color="white", linewidth=2)
-    fig.suptitle("Forecast loss relative to the naive benchmark (QLIKE ratio)",
-                 x=0.01, ha="left", fontweight="bold", fontsize=12)
-    fig.text(0.01, 0.92, "Below 1 (blue) beats the 1-month historical average; "
-             f"bold marks the best model per asset. {note} Middle: foundation models, zero-shot; "
-             "right: the same models with the daily return as a covariate. All rescaled on "
-             "past data only.", color=INK2, fontsize=9)
+    fig.suptitle(
+        "Forecast loss relative to the naive benchmark (QLIKE ratio)",
+        x=0.01,
+        ha="left",
+        fontweight="bold",
+        fontsize=12,
+    )
+    fig.text(
+        0.01,
+        0.92,
+        "Below 1 (blue) beats the 1-month historical average; "
+        f"bold marks the best model per asset. {note} Middle: foundation models, zero-shot; "
+        "right: the same models with the daily return as a covariate. All rescaled on "
+        "past data only.",
+        color=INK2,
+        fontsize=9,
+    )
     fig.tight_layout(rect=(0, 0, 1, 0.92))
     path = OUT / ("loss_heatmap.png" if which == "primary" else "loss_heatmap_cc.png")
     fig.savefig(path)
@@ -186,10 +243,21 @@ def var_backtest() -> Path:
 
     Reads results/tables/var_tests.csv (fmbench.risk): run that first.
     """
-    models = ["historical", "ewma", "garch", "gjr_garch", "lhar",
-              "chronos_bolt_base_cal", "chronos_2_cal", "timesfm_2p5_cal", "chronos_3_base_cal",
-              "chronos_2_ret_cal", "chronos_3_base_ret_cal", "chronos_2_ret_ft_cal",
-              "combo_ft_lhar"]
+    models = [
+        "historical",
+        "ewma",
+        "garch",
+        "gjr_garch",
+        "lhar",
+        "chronos_bolt_base_cal",
+        "chronos_2_cal",
+        "timesfm_2p5_cal",
+        "chronos_3_base_cal",
+        "chronos_2_ret_cal",
+        "chronos_3_base_ret_cal",
+        "chronos_2_ret_ft_cal",
+        "combo_ft_lhar",
+    ]
     labels = {**MODEL_LABEL, "combo_ft_lhar": "Fine-tuned + HAR-lev., average"}
     v = pd.read_csv(OUT.parent / "tables" / "var_tests.csv")
     v = v[(v.window == "2018–2026") & (v.level == "q01") & v.model.isin(models)]
@@ -199,12 +267,16 @@ def var_backtest() -> Path:
     n_assets = conf.asset.nunique()
 
     y = np.arange(len(models))
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 5.6), sharey=True,
-                                   gridspec_kw={"width_ratios": [1.3, 1]})
-    for method, color, fill, name in [("normal", SLOT[0], "white", "Normal quantile"),
-                                      ("conformal", SLOT[1], SLOT[1], "Conformal (past-only)")]:
-        ax1.scatter(rate[method], y, s=46, color=fill, edgecolor=color, linewidth=1.6,
-                    zorder=3, label=name)
+    fig, (ax1, ax2) = plt.subplots(
+        1, 2, figsize=(11, 5.6), sharey=True, gridspec_kw={"width_ratios": [1.3, 1]}
+    )
+    for method, color, fill, name in [
+        ("normal", SLOT[0], "white", "Normal quantile"),
+        ("conformal", SLOT[1], SLOT[1], "Conformal (past-only)"),
+    ]:
+        ax1.scatter(
+            rate[method], y, s=46, color=fill, edgecolor=color, linewidth=1.6, zorder=3, label=name
+        )
     ax1.hlines(y, rate.min(axis=1), rate.max(axis=1), color=GRID, lw=2, zorder=1)
     ax1.axvline(1.0, color=INK, lw=1, ls="--")
     ax1.text(1.0, -0.9, " target 1%", color=INK, fontsize=9, va="bottom")
@@ -223,11 +295,21 @@ def var_backtest() -> Path:
     ax2.grid(axis="y", visible=False)
     ax2.set_title("Clustering: conformal cannot fix it", fontsize=11, loc="left")
 
-    fig.suptitle("1-day 1% Value-at-Risk built from each variance forecast, 2019–2026",
-                 x=0.01, ha="left", fontweight="bold", fontsize=12)
-    fig.text(0.01, 0.005, "Clustering: Christoffersen independence test rejected at 5%. "
-             "Close-to-close returns; one common sample of origins per asset.",
-             color=INK2, fontsize=8.5)
+    fig.suptitle(
+        "1-day 1% Value-at-Risk built from each variance forecast, 2019–2026",
+        x=0.01,
+        ha="left",
+        fontweight="bold",
+        fontsize=12,
+    )
+    fig.text(
+        0.01,
+        0.005,
+        "Clustering: Christoffersen independence test rejected at 5%. "
+        "Close-to-close returns; one common sample of origins per asset.",
+        color=INK2,
+        fontsize=8.5,
+    )
     fig.tight_layout(rect=(0, 0.03, 1, 0.97))
     path = OUT / "var_backtest.png"
     fig.savefig(path)

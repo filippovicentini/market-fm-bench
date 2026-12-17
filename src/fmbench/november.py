@@ -28,8 +28,12 @@ from fmbench.figures import INK, INK2, MODEL_LABEL, NEUTRAL, OUT, SLOT, plt
 TABLE_DIR = Path(__file__).resolve().parents[2] / "results" / "tables"
 
 MODELS = [
-    "historical", "gjr_garch", "lhar",
-    "chronos_3_base_cal", "chronos_3_base_ret_cal", "chronos_2_ret_ft_cal",
+    "historical",
+    "gjr_garch",
+    "lhar",
+    "chronos_3_base_cal",
+    "chronos_3_base_ret_cal",
+    "chronos_2_ret_ft_cal",
     "combo_ft_lhar",
 ]
 LABEL = MODEL_LABEL | {"combo_ft_lhar": "Fine-tuned + HAR, average"}
@@ -40,9 +44,14 @@ PHASES = {
 }
 # the evening of each fall: how far does the next day's forecast move?
 CRASHES = [
-    ("^IXIC", "2026-11-05"), ("^GSPC", "2026-11-05"), ("XMME.MI", "2026-11-05"),
-    ("^IXIC", "2026-11-20"), ("^STOXX50E", "2026-11-20"), ("SWDA.MI", "2026-11-20"),
-    ("XMME.MI", "2026-11-20"), ("BTC-USD", "2026-12-04"),
+    ("^IXIC", "2026-11-05"),
+    ("^GSPC", "2026-11-05"),
+    ("XMME.MI", "2026-11-05"),
+    ("^IXIC", "2026-11-20"),
+    ("^STOXX50E", "2026-11-20"),
+    ("SWDA.MI", "2026-11-20"),
+    ("XMME.MI", "2026-11-20"),
+    ("BTC-USD", "2026-12-04"),
 ]
 
 
@@ -71,14 +80,20 @@ def phases(d: pd.DataFrame) -> pd.DataFrame:
             k = (f.index >= start) & (f.index <= end)
             if not k.any():
                 continue
-            loss = f[k].apply(lambda col: qlike(y[k], col).mean())
+            loss = f[k].apply(lambda col, yk=y[k]: qlike(yk, col).mean())
             for m in MODELS:
-                rows.append({
-                    "asset": asset, "proxy": proxy, "phase": phase, "model": m,
-                    "days": int(k.sum()), "qlike": loss[m],
-                    "ratio_vs_lhar": loss[m] / loss["lhar"],
-                    "level_ratio": f.loc[k, m].mean() / y[k].mean(),
-                })
+                rows.append(
+                    {
+                        "asset": asset,
+                        "proxy": proxy,
+                        "phase": phase,
+                        "model": m,
+                        "days": int(k.sum()),
+                        "qlike": loss[m],
+                        "ratio_vs_lhar": loss[m] / loss["lhar"],
+                        "level_ratio": f.loc[k, m].mean() / y[k].mean(),
+                    }
+                )
     return pd.DataFrame(rows)
 
 
@@ -98,8 +113,11 @@ def bias_figure(ph: pd.DataFrame) -> Path:
     """Level ratio per model and phase: each series a light dot, the median a dark one."""
     fig, axes = plt.subplots(1, 3, figsize=(11, 4), sharey=True)
     order = MODELS[::-1]
-    titles = {"before": "Before (1 Oct–4 Nov)", "shock": "Shock (5–24 Nov)",
-              "after": "After (25 Nov–early Dec)"}
+    titles = {
+        "before": "Before (1 Oct–4 Nov)",
+        "shock": "Shock (5–24 Nov)",
+        "after": "After (25 Nov–early Dec)",
+    }
     for ax, phase in zip(axes, PHASES):
         p = ph[ph.phase == phase]
         for i, m in enumerate(order):
@@ -107,8 +125,15 @@ def bias_figure(ph: pd.DataFrame) -> Path:
             ax.scatter(vals, np.full(len(vals), i), s=14, color=NEUTRAL, zorder=2, lw=0)
             med = vals.median()
             ax.scatter([med], [i], s=60, color=SLOT[0], zorder=3, edgecolor="white", lw=1.5)
-            ax.annotate(f"{med:.2f}", (med, i), xytext=(0, 7), textcoords="offset points",
-                        ha="center", fontsize=8, color=INK)
+            ax.annotate(
+                f"{med:.2f}",
+                (med, i),
+                xytext=(0, 7),
+                textcoords="offset points",
+                ha="center",
+                fontsize=8,
+                color=INK,
+            )
         ax.axvline(1, color=INK2, lw=1, zorder=1)
         ax.set_xscale("log")
         ax.set_xlim(0.22, 8)
@@ -118,11 +143,22 @@ def bias_figure(ph: pd.DataFrame) -> Path:
         ax.grid(axis="y", visible=False)
     axes[0].set_yticks(range(len(order)), [LABEL[m] for m in order])
     axes[1].set_xlabel("Mean forecast variance / mean realized variance (log scale)")
-    fig.suptitle("November 2026: every model forecast too little during the shock "
-                 "and too much after it", x=0.01, ha="left", fontsize=12, weight="bold",
-                 color=INK)
-    fig.text(0.01, 0.905, "1-day forecasts, 13 asset-proxy series. Grey: each series; blue: "
-             "the median. Left of 1: too low.", fontsize=9, color=INK2)
+    fig.suptitle(
+        "November 2026: every model forecast too little during the shock and too much after it",
+        x=0.01,
+        ha="left",
+        fontsize=12,
+        weight="bold",
+        color=INK,
+    )
+    fig.text(
+        0.01,
+        0.905,
+        "1-day forecasts, 13 asset-proxy series. Grey: each series; blue: "
+        "the median. Left of 1: too low.",
+        fontsize=9,
+        color=INK2,
+    )
     fig.subplots_adjust(top=0.8, wspace=0.08)
     path = OUT / "november_bias.png"
     fig.savefig(path)
@@ -138,8 +174,10 @@ def main() -> None:
     ph.to_csv(TABLE_DIR / "november_phases.csv", index=False)
     rx.to_csv(TABLE_DIR / "november_reactions.csv", index=False)
     pd.set_option("display.width", 200)
-    for col, what in [("ratio_vs_lhar", "QLIKE against lhar"),
-                      ("level_ratio", "forecast / realized variance")]:
+    for col, what in [
+        ("ratio_vs_lhar", "QLIKE against lhar"),
+        ("level_ratio", "forecast / realized variance"),
+    ]:
         print(f"\n{what}, median over series:\n")
         t = ph.pivot_table(index="model", columns="phase", values=col, aggfunc="median")
         print(t.loc[MODELS, list(PHASES)].round(2).to_string())

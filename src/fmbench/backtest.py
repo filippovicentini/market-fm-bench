@@ -25,9 +25,17 @@ from fmbench.data import UNIVERSE
 TABLE_DIR = Path(__file__).resolve().parents[2] / "results" / "tables"
 
 MODELS = [
-    "historical", "ewma", "garch", "gjr_garch", "har", "lhar",
-    "chronos_3_base_cal", "chronos_3_base_ret_cal", "combo_c3ret_lhar",
-    "chronos_2_ret_ft_cal", "combo_ft_lhar",
+    "historical",
+    "ewma",
+    "garch",
+    "gjr_garch",
+    "har",
+    "lhar",
+    "chronos_3_base_cal",
+    "chronos_3_base_ret_cal",
+    "combo_c3ret_lhar",
+    "chronos_2_ret_ft_cal",
+    "combo_ft_lhar",
 ]
 MAX_LEVERAGE = 2.0
 COST = 0.0005  # 5 basis points per unit of turnover
@@ -81,8 +89,12 @@ def run() -> pd.DataFrame:
             ww, rr = w.loc[sl], r.loc[sl]
             if len(ww) < 100:
                 continue
-            base = {"window": window, "asset": asset, "n": len(ww),
-                    "target_vol": target * np.sqrt(ANN)}
+            base = {
+                "window": window,
+                "asset": asset,
+                "n": len(ww),
+                "target_vol": target * np.sqrt(ANN),
+            }
             bh = stats(pd.Series(1.0, index=rr.index), rr, target)
             rows.append(base | {"model": "buy_and_hold"} | bh)
             for m in MODELS:

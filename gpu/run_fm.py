@@ -1,9 +1,9 @@
-"""Zero-shot volatility forecasts from time-series foundation models, on a Kaggle or Colab GPU.
+"""Volatility forecasts from time-series foundation models, on a Colab or local GPU.
 
-Input  (Kaggle dataset): series.parquet  asset, proxy, date, var, ret (variance proxy, return)
+Input  (gpu/inputs/):    series.parquet  asset, proxy, date, var, ret (variance proxy, return)
                          origins.parquet asset, proxy, origin     (same origins as baselines)
-Output (/kaggle/working): <model>.parquet in the benchmark SCHEMA, one file per model,
-                          plus run_log.json with timings and errors.
+Output (gpu/output/):    <model>.parquet in the benchmark SCHEMA, one file per model,
+                         plus run_log.json with timings and errors.
 
 Every model gets the same task: the log of the last CONTEXT daily variances, and the
 next H steps to forecast. The *_ret variants of Chronos-2 and Chronos-3 also get the daily
@@ -84,6 +84,8 @@ def ft_lr(name: str) -> float:
 
 def ft_mode(name: str) -> str:
     return "lora" if name.endswith("_lora") else "full"
+
+
 # Run by default: the zero-shot set. The *_ret variants are asked for with --models=.
 DEFAULT = ["chronos_bolt_base", "chronos_2", "chronos_3_base", "timesfm_2p5"]
 
@@ -94,11 +96,10 @@ DEFAULT = ["chronos_bolt_base", "chronos_2", "chronos_3_base", "timesfm_2p5"]
 def find_data() -> Path:
     if (Path.cwd() / "series.parquet").exists():  # Colab: files uploaded next to the script
         return Path.cwd()
-    for root in (Path("/kaggle/input"), Path(__file__).resolve().parents[1] / "dataset"):
-        hits = sorted(root.rglob("series.parquet")) if root.exists() else []
-        if hits:
-            return hits[0].parent
-    raise FileNotFoundError("series.parquet not found")
+    local = Path(__file__).resolve().parent / "inputs"  # written by fmbench.export
+    if (local / "series.parquet").exists():
+        return local
+    raise FileNotFoundError("series.parquet not found: run fmbench.export, or upload it")
 
 
 def build_contexts(series: pd.DataFrame, origins: pd.DataFrame):
@@ -146,8 +147,9 @@ def run_chronos(name, ctx, rets=None):
     from chronos import BaseChronosPipeline
 
     repo, rev = MODELS[name]
-    pipe = BaseChronosPipeline.from_pretrained(repo, revision=rev, device_map="cuda",
-                                               dtype=torch.float32)
+    pipe = BaseChronosPipeline.from_pretrained(
+        repo, revision=rev, device_map="cuda", dtype=torch.float32
+    )
     return predict_chronos(pipe, name, ctx, rets)
 
 
@@ -165,10 +167,11 @@ def predict_chronos(pipe, name, ctx, rets=None):
         if rets is None:
             batch = [torch.from_numpy(c) for c in ctx[i : i + CHUNK]]
         else:  # the target with the return as a past-only covariate (its future is unknown)
-            batch = [{"target": c, "past_covariates": {"ret": r}}
-                     for c, r in zip(ctx[i : i + CHUNK], rets[i : i + CHUNK])]
-        q, _ = pipe.predict_quantiles(batch, prediction_length=H, quantile_levels=DECILES,
-                                      **kwargs)
+            batch = [
+                {"target": c, "past_covariates": {"ret": r}}
+                for c, r in zip(ctx[i : i + CHUNK], rets[i : i + CHUNK])
+            ]
+        q, _ = pipe.predict_quantiles(batch, prediction_length=H, quantile_levels=DECILES, **kwargs)
         if isinstance(q, list):  # Chronos-2/3: one (n_variates, H, Q) tensor per series
             q = torch.stack([x[0] for x in q])
         out.append(q.float().cpu().numpy())
@@ -181,10 +184,16 @@ def run_timesfm(name, ctx):
 
     repo, rev = MODELS[name]
     model = timesfm.TimesFM_2p5_200M_torch.from_pretrained(repo, revision=rev, torch_compile=False)
-    model.compile(timesfm.ForecastConfig(
-        max_context=CONTEXT, max_horizon=128, per_core_batch_size=256,
-        normalize_inputs=True, use_continuous_quantile_head=True, fix_quantile_crossing=True,
-    ))
+    model.compile(
+        timesfm.ForecastConfig(
+            max_context=CONTEXT,
+            max_horizon=128,
+            per_core_batch_size=256,
+            normalize_inputs=True,
+            use_continuous_quantile_head=True,
+            fix_quantile_crossing=True,
+        )
+    )
     out = []
     for i in range(0, len(ctx), CHUNK):
         _, q = model.forecast(horizon=H, inputs=list(ctx[i : i + CHUNK]))
@@ -225,12 +234,14 @@ def run_finetuned(name, meta, ctx, rets, series, steps, batch, out_dir):
     if ft_mode(name) == "lora":
         # without peft, chronos silently falls back to full fine-tuning at the LoRA rate
         from transformers.utils.import_utils import is_peft_available
+
         if not is_peft_available():
             raise RuntimeError('LoRA needs peft: pip install "peft>=0.18.1,<1"')
     repo, rev = MODELS[name]
     device = "cuda" if torch.cuda.is_available() else "cpu"  # cpu: local smoke tests only
-    base = BaseChronosPipeline.from_pretrained(repo, revision=rev, device_map=device,
-                                               dtype=torch.float32)
+    base = BaseChronosPipeline.from_pretrained(
+        repo, revision=rev, device_map=device, dtype=torch.float32
+    )
     with_ret = "_ret" in name
     years = pd.DatetimeIndex(meta["origin"]).year.to_numpy()
     out = np.full((len(ctx), H, len(DECILES)), np.nan, dtype=np.float32)
@@ -249,16 +260,30 @@ def run_finetuned(name, meta, ctx, rets, series, steps, batch, out_dir):
         t0 = time.time()
         train = training_inputs(series, pd.Timestamp(f"{year}-01-01"), with_ret)
         ckpt = out_dir / "ft_tmp" / f"{name}_{year}"
-        pipe = base.fit(train, prediction_length=H, context_length=CONTEXT, num_steps=steps,
-                        batch_size=batch, learning_rate=ft_lr(name),
-                        finetune_mode=ft_mode(name), output_dir=ckpt,
-                        remove_printer_callback=True)
+        pipe = base.fit(
+            train,
+            prediction_length=H,
+            context_length=CONTEXT,
+            num_steps=steps,
+            batch_size=batch,
+            learning_rate=ft_lr(name),
+            finetune_mode=ft_mode(name),
+            output_dir=ckpt,
+            remove_printer_callback=True,
+        )
         fit_s = time.time() - t0
-        out[idx] = predict_chronos(pipe, f"{name} {year}", [ctx[i] for i in idx],
-                                   [rets[i] for i in idx] if with_ret else None)
+        out[idx] = predict_chronos(
+            pipe,
+            f"{name} {year}",
+            [ctx[i] for i in idx],
+            [rets[i] for i in idx] if with_ret else None,
+        )
         np.save(part, out[idx])
-        print(f"{name} {year}: {len(train)} series, fit {fit_s:.0f}s, "
-              f"{len(idx)} contexts in {time.time() - t0 - fit_s:.0f}s", flush=True)
+        print(
+            f"{name} {year}: {len(train)} series, fit {fit_s:.0f}s, "
+            f"{len(idx)} contexts in {time.time() - t0 - fit_s:.0f}s",
+            flush=True,
+        )
         del pipe
         torch.cuda.empty_cache()
         shutil.rmtree(ckpt, ignore_errors=True)
@@ -291,17 +316,25 @@ def to_schema(meta: pd.DataFrame, var: np.ndarray, model: str) -> pd.DataFrame:
 
 def main() -> None:
     dry = "--dry-run" in sys.argv
-    if Path("/kaggle/working").exists() and not dry:
-        out_dir = Path("/kaggle/working")
-    elif Path("/content").exists() and not dry:  # Google Colab
+    if Path("/content").exists() and not dry:  # Google Colab
         out_dir = Path("/content/output")
     else:  # a dry run never writes next to real outputs, which fm_postprocess reads
         out_dir = Path(__file__).resolve().parent / ("output_dryrun" if dry else "output")
     out_dir.mkdir(exist_ok=True)
     if not dry and "--no-install" not in sys.argv:  # --no-install: a prepared local machine
-        subprocess.run([sys.executable, "-m", "pip", "install", "-q",
-                        "chronos-forecasting==3.0.0", "timesfm[torch]==3.0.2",
-                        "peft>=0.18.1,<1"], check=True)
+        subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pip",
+                "install",
+                "-q",
+                "chronos-forecasting==3.0.0",
+                "timesfm[torch]==3.0.2",
+                "peft>=0.18.1,<1",
+            ],
+            check=True,
+        )
 
     data = find_data()
     series = pd.read_parquet(data / "series.parquet")
@@ -320,7 +353,9 @@ def main() -> None:
         ctx, rets = [ctx[k] for k in keep], [rets[k] for k in keep]
         out_dir = out_dir.with_name(out_dir.name + "_smoke")
         out_dir.mkdir(exist_ok=True)
-    print(f"{len(ctx)} contexts from {series[['asset', 'proxy']].drop_duplicates().shape[0]} series")
+    print(
+        f"{len(ctx)} contexts from {series[['asset', 'proxy']].drop_duplicates().shape[0]} series"
+    )
 
     # Optional: --models a,b runs only those models (e.g. to retry one that was cut short).
     chosen = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--models=")), None)
@@ -330,12 +365,14 @@ def main() -> None:
     log_path = out_dir / "run_log.json"
     log = json.loads(log_path.read_text()) if chosen and log_path.exists() else {}
     # Optional: --ft-steps=N shortens fine-tuning, for a smoke test with --limit.
-    steps = next((int(a.split("=", 1)[1]) for a in sys.argv if a.startswith("--ft-steps=")),
-                 FT_STEPS)
+    steps = next(
+        (int(a.split("=", 1)[1]) for a in sys.argv if a.startswith("--ft-steps=")), FT_STEPS
+    )
     # Optional: --ft-batch=N shrinks the fine-tuning batch, for a smoke test on a CPU.
-    batch = next((int(a.split("=", 1)[1]) for a in sys.argv if a.startswith("--ft-batch=")),
-                 FT_BATCH)
-    for name in (["naive_dryrun"] if dry else names):
+    batch = next(
+        (int(a.split("=", 1)[1]) for a in sys.argv if a.startswith("--ft-batch=")), FT_BATCH
+    )
+    for name in ["naive_dryrun"] if dry else names:
         t0 = time.time()
         try:
             m, c, r, e = meta, ctx, rets, eps
@@ -352,10 +389,17 @@ def main() -> None:
             if not np.isfinite(var).all() or (var <= 0).any():
                 raise ValueError(f"{name}: non-finite or non-positive variance forecasts")
             to_schema(m, var, name).to_parquet(out_dir / f"{name}.parquet", index=False)
-            log[name] = {"status": "ok", "seconds": round(time.time() - t0, 1), "rows": int(var.size)}
+            log[name] = {
+                "status": "ok",
+                "seconds": round(time.time() - t0, 1),
+                "rows": int(var.size),
+            }
         except Exception:  # noqa: BLE001 - one failing model must not lose the others
-            log[name] = {"status": "error", "seconds": round(time.time() - t0, 1),
-                         "error": traceback.format_exc()[-2000:]}
+            log[name] = {
+                "status": "error",
+                "seconds": round(time.time() - t0, 1),
+                "error": traceback.format_exc()[-2000:],
+            }
         print(name, json.dumps({k: v for k, v in log[name].items() if k != "error"}))
         if log[name]["status"] == "error":
             print(log[name]["error"])

@@ -1,4 +1,4 @@
-"""Turn raw foundation-model forecasts from Kaggle into scored benchmark entries.
+"""Turn raw foundation-model forecasts (gpu/output/) into scored benchmark entries.
 
 For each model two entries are written to forecasts/:
 
@@ -22,7 +22,7 @@ import pandas as pd
 from fmbench.baselines import FORECAST_DIR, ORIGIN_START, series_for
 from fmbench.targets import forward_sum
 
-RAW_DIR = Path(__file__).resolve().parents[2] / "kaggle" / "fm_forecasts" / "output"
+RAW_DIR = Path(__file__).resolve().parents[2] / "gpu" / "output"
 CAL_WINDOW = 500
 CAL_MIN = 250
 

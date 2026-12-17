@@ -28,8 +28,13 @@ TABLE_DIR = Path(__file__).resolve().parents[2] / "results" / "tables"
 
 REFERENCE = "lhar"  # the strongest classical model
 MODELS = [
-    "historical", "gjr_garch", "lhar",
-    "chronos_3_base_cal", "chronos_3_base_ret_cal", "chronos_2_ret_ft_cal", "combo_ft_lhar",
+    "historical",
+    "gjr_garch",
+    "lhar",
+    "chronos_3_base_cal",
+    "chronos_3_base_ret_cal",
+    "chronos_2_ret_ft_cal",
+    "combo_ft_lhar",
 ]
 START = "2018-01-01"
 LEVELS = ["calm", "normal", "turbulent"]
@@ -60,28 +65,40 @@ def run(df: pd.DataFrame) -> pd.DataFrame:
                     stat, p = (np.nan, np.nan)
                     if model != REFERENCE:
                         stat, p = diebold_mariano(sub[model], ref, h)
-                    rows.append({
-                        "asset": asset, "proxy": proxy, "horizon": h, "split": split,
-                        "regime": regime, "model": model, "n": len(sub),
-                        "mean_qlike": sub[model].mean(),
-                        "ratio_vs_lhar": sub[model].mean() / ref.mean(),
-                        "dm_vs_lhar": stat, "dm_pvalue": p,
-                    })
+                    rows.append(
+                        {
+                            "asset": asset,
+                            "proxy": proxy,
+                            "horizon": h,
+                            "split": split,
+                            "regime": regime,
+                            "model": model,
+                            "n": len(sub),
+                            "mean_qlike": sub[model].mean(),
+                            "ratio_vs_lhar": sub[model].mean() / ref.mean(),
+                            "dm_vs_lhar": stat,
+                            "dm_pvalue": p,
+                        }
+                    )
     return pd.DataFrame(rows)
 
 
 def summary(res: pd.DataFrame) -> pd.DataFrame:
     """Median loss ratio against lhar over series, and wins/losses at 5% (DM)."""
     g = res[res.model != REFERENCE].groupby(["split", "regime", "horizon", "model"])
-    return pd.DataFrame({
-        "median_ratio": g.ratio_vs_lhar.median(),
-        "share_lower": g.ratio_vs_lhar.apply(lambda r: (r < 1).mean()),
-        "dm_wins": g.apply(lambda x: ((x.dm_pvalue < 0.05) & (x.dm_vs_lhar < 0)).sum(),
-                           include_groups=False),
-        "dm_losses": g.apply(lambda x: ((x.dm_pvalue < 0.05) & (x.dm_vs_lhar > 0)).sum(),
-                             include_groups=False),
-        "series": g.size(),
-    })
+    return pd.DataFrame(
+        {
+            "median_ratio": g.ratio_vs_lhar.median(),
+            "share_lower": g.ratio_vs_lhar.apply(lambda r: (r < 1).mean()),
+            "dm_wins": g.apply(
+                lambda x: ((x.dm_pvalue < 0.05) & (x.dm_vs_lhar < 0)).sum(), include_groups=False
+            ),
+            "dm_losses": g.apply(
+                lambda x: ((x.dm_pvalue < 0.05) & (x.dm_vs_lhar > 0)).sum(), include_groups=False
+            ),
+            "series": g.size(),
+        }
+    )
 
 
 def main() -> None:

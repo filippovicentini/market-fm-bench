@@ -61,8 +61,11 @@ def var_forecasts(df: pd.DataFrame) -> pd.DataFrame:
         parts.append(base.assign(method="normal", var_q=z * sd))
         parts.append(base.assign(method="conformal", var_q=qu * sd))
         nat = d[d.model.isin(NATIVE)]
-        parts.append(nat[["asset", "origin", "model", "r1"]].assign(
-            level=col, method="native", var_q=nat[col]))
+        parts.append(
+            nat[["asset", "origin", "model", "r1"]].assign(
+                level=col, method="native", var_q=nat[col]
+            )
+        )
     v = pd.concat(parts, ignore_index=True).dropna(subset=["var_q", "r1"])
     key = v["model"] + "|" + v["method"] + "|" + v["level"]
     n_keys = key.groupby(v["asset"]).nunique()
@@ -81,8 +84,10 @@ def kupiec(hits: np.ndarray, a: float) -> float:
 def christoffersen(hits: np.ndarray, a: float) -> tuple[float, float]:
     """p-values of the independence test and of the conditional coverage test."""
     h0, h1 = hits[:-1], hits[1:]
-    n00 = np.sum(~h0 & ~h1); n01 = np.sum(~h0 & h1)
-    n10 = np.sum(h0 & ~h1); n11 = np.sum(h0 & h1)
+    n00 = np.sum(~h0 & ~h1)
+    n01 = np.sum(~h0 & h1)
+    n10 = np.sum(h0 & ~h1)
+    n11 = np.sum(h0 & h1)
     p01 = n01 / max(n00 + n01, 1)
     p11 = n11 / max(n10 + n11, 1)
     p = (n01 + n11) / max(n00 + n01 + n10 + n11, 1)
@@ -110,17 +115,30 @@ def backtest(v: pd.DataFrame) -> pd.DataFrame:
             a = LEVELS[level]
             hits = (g.r1 < g.var_q).to_numpy()
             p_ind, p_cc = christoffersen(hits, a)
-            rows.append(dict(
-                window=window, asset=asset, model=model, method=method, level=level,
-                n=len(g), breaches=int(hits.sum()), rate=hits.mean(),
-                kupiec_p=kupiec(hits, a), ind_p=p_ind, cc_p=p_cc,
-                pinball=pinball(g.r1, g.var_q, a).mean(),
-            ))
+            rows.append(
+                {
+                    "window": window,
+                    "asset": asset,
+                    "model": model,
+                    "method": method,
+                    "level": level,
+                    "n": len(g),
+                    "breaches": int(hits.sum()),
+                    "rate": hits.mean(),
+                    "kupiec_p": kupiec(hits, a),
+                    "ind_p": p_ind,
+                    "cc_p": p_cc,
+                    "pinball": pinball(g.r1, g.var_q, a).mean(),
+                }
+            )
     out = pd.DataFrame(rows)
     ref = out[(out.model == REFERENCE) & (out.method == "native")].set_index(
-        ["window", "asset", "level"])["pinball"]
-    out["pinball_ratio"] = out["pinball"] / ref.reindex(
-        pd.MultiIndex.from_frame(out[["window", "asset", "level"]])).to_numpy()
+        ["window", "asset", "level"]
+    )["pinball"]
+    out["pinball_ratio"] = (
+        out["pinball"]
+        / ref.reindex(pd.MultiIndex.from_frame(out[["window", "asset", "level"]])).to_numpy()
+    )
     return out.merge(comparisons(v), how="left", on=["window", "asset", "model", "method", "level"])
 
 
@@ -140,23 +158,35 @@ def comparisons(v: pd.DataFrame) -> pd.DataFrame:
                 stat, p = (np.nan, np.nan)
                 if model != REFERENCE:
                     stat, p = diebold_mariano(losses[model], losses[REFERENCE], 1)
-                rows.append(dict(window=window, asset=asset, model=model, method="conformal",
-                                 level=level, mcs_pvalue=pvals[model],
-                                 in_mcs=pvals[model] > MCS_SIZE, dm_vs_gjr=stat, dm_pvalue=p))
+                rows.append(
+                    {
+                        "window": window,
+                        "asset": asset,
+                        "model": model,
+                        "method": "conformal",
+                        "level": level,
+                        "mcs_pvalue": pvals[model],
+                        "in_mcs": pvals[model] > MCS_SIZE,
+                        "dm_vs_gjr": stat,
+                        "dm_pvalue": p,
+                    }
+                )
     return pd.DataFrame(rows)
 
 
 def summary(out: pd.DataFrame) -> pd.DataFrame:
     """Per window, level, model and mapping, across assets."""
     g = out.groupby(["window", "level", "method", "model"])
-    return pd.DataFrame({
-        "assets": g.size(),
-        "median_rate": g.rate.median(),
-        "kupiec_reject": g.kupiec_p.apply(lambda p: (p < 0.05).mean()),
-        "cc_reject": g.cc_p.apply(lambda p: (p < 0.05).mean()),
-        "median_pinball_ratio": g.pinball_ratio.median(),
-        "in_mcs": g.in_mcs.mean(),
-    }).reset_index()
+    return pd.DataFrame(
+        {
+            "assets": g.size(),
+            "median_rate": g.rate.median(),
+            "kupiec_reject": g.kupiec_p.apply(lambda p: (p < 0.05).mean()),
+            "cc_reject": g.cc_p.apply(lambda p: (p < 0.05).mean()),
+            "median_pinball_ratio": g.pinball_ratio.median(),
+            "in_mcs": g.in_mcs.mean(),
+        }
+    ).reset_index()
 
 
 def main() -> None:
@@ -168,8 +198,16 @@ def main() -> None:
     s.to_csv(TABLE_DIR / "var_summary.csv", index=False)
     pd.set_option("display.width", 160)
     pd.set_option("display.max_rows", 500)
-    show = ["historical", "ewma", "garch", "gjr_garch", "lhar", "chronos_3_base_ret_cal",
-            "chronos_2_ret_ft_cal", "combo_ft_lhar"]
+    show = [
+        "historical",
+        "ewma",
+        "garch",
+        "gjr_garch",
+        "lhar",
+        "chronos_3_base_ret_cal",
+        "chronos_2_ret_ft_cal",
+        "combo_ft_lhar",
+    ]
     print(s[s.model.isin(show) & (s.window == "2018–2026")].round(3).to_string(index=False))
 
 

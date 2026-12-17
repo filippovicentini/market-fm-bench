@@ -141,8 +141,13 @@ def ewma(asset: str, ret: pd.Series, proxy: pd.Series, lam: float = 0.94) -> pd.
     return frame(asset, "ewma", pd.concat(var_parts), pd.concat(q_parts))
 
 
-def garch(asset: str, ret: pd.Series, proxy: pd.Series, gjr: bool = False,
-          start: str | None = ORIGIN_START) -> pd.DataFrame:
+def garch(
+    asset: str,
+    ret: pd.Series,
+    proxy: pd.Series,
+    gjr: bool = False,
+    start: str | None = ORIGIN_START,
+) -> pd.DataFrame:
     """GARCH(1,1) or GJR-GARCH(1,1,1) with Student-t innovations, refitted each block."""
     y = ret * 100  # arch is numerically happier in percent
     am = arch_model(y, mean="Constant", vol="GARCH", p=1, o=int(gjr), q=1, dist="t")
@@ -260,8 +265,10 @@ def run(models: list[str] | None = None, assets: list[str] | None = None) -> Non
                 parts.append(part)
         df = pd.concat(parts, ignore_index=True)
         df.to_parquet(FORECAST_DIR / f"{name}.parquet", index=False)
-        print(f"{name:<11} {len(df):>7} rows  {df['asset'].nunique()} assets  "
-              f"proxies {sorted(df['proxy'].unique())}")
+        print(
+            f"{name:<11} {len(df):>7} rows  {df['asset'].nunique()} assets  "
+            f"proxies {sorted(df['proxy'].unique())}"
+        )
 
 
 if __name__ == "__main__":

@@ -29,12 +29,10 @@ def clean_start(
         bad |= prices["Open"] == prices["Close"].shift(1)
     share = bad.rolling(window, min_periods=window).mean()
     dirty = share[share > max_bad]
-    return prices if dirty.empty else prices.loc[dirty.index[-1]:].iloc[1:]
+    return prices if dirty.empty else prices.loc[dirty.index[-1] :].iloc[1:]
 
 
-def liquid_start(
-    prices: pd.DataFrame, window: int = 250, max_stale: float = 0.05
-) -> pd.DataFrame:
+def liquid_start(prices: pd.DataFrame, window: int = 250, max_stale: float = 0.05) -> pd.DataFrame:
     """Drop the early history of a thinly traded ETF.
 
     When nobody trades, the close is carried over and the return is exactly zero; the
@@ -45,7 +43,7 @@ def liquid_start(
     stale = (prices["Close"].diff() == 0).astype(float)
     share = stale.rolling(window, min_periods=window).mean()
     dirty = share[share > max_stale]
-    return prices if dirty.empty else prices.loc[dirty.index[-1]:].iloc[1:]
+    return prices if dirty.empty else prices.loc[dirty.index[-1] :].iloc[1:]
 
 
 def log_returns(prices: pd.DataFrame) -> pd.Series:

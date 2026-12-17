@@ -60,8 +60,10 @@ def load(ticker: str, refresh: bool = False) -> pd.DataFrame:
 def main() -> None:
     for ticker, name in UNIVERSE.items():
         df = load(ticker, refresh=True)
-        print(f"{ticker:<11} {name:<34} {len(df):>6} days  "
-              f"{df.index[0]:%Y-%m-%d} → {df.index[-1]:%Y-%m-%d}")
+        print(
+            f"{ticker:<11} {name:<34} {len(df):>6} days  "
+            f"{df.index[0]:%Y-%m-%d} → {df.index[-1]:%Y-%m-%d}"
+        )
 
 
 if __name__ == "__main__":

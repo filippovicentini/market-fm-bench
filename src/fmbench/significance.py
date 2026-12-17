@@ -98,8 +98,15 @@ def diebold_mariano(loss_a: pd.Series, loss_b: pd.Series, horizon: int) -> tuple
 def model_confidence_set(losses: pd.DataFrame, horizon: int) -> pd.Series:
     """MCS p-value per model; models with p-value above MCS_SIZE are in the set."""
     block = max(horizon, 10)  # stationary bootstrap block keeps the loss autocorrelation
-    mcs = MCS(losses, size=MCS_SIZE, reps=MCS_REPS, block_size=block, method="r",
-              bootstrap="stationary", seed=SEED)
+    mcs = MCS(
+        losses,
+        size=MCS_SIZE,
+        reps=MCS_REPS,
+        block_size=block,
+        method="r",
+        bootstrap="stationary",
+        seed=SEED,
+    )
     mcs.compute()
     return mcs.pvalues["Pvalue"]
 
@@ -117,15 +124,23 @@ def run(df: pd.DataFrame) -> pd.DataFrame:
                 stat, p = (np.nan, np.nan)
                 if model != BENCHMARK:
                     stat, p = diebold_mariano(losses[model], losses[BENCHMARK], h)
-                rows.append({
-                    "window": window, "asset": asset, "proxy": proxy, "horizon": h,
-                    "model": model, "n": len(losses),
-                    "mean_qlike": losses[model].mean(),
-                    "ratio_vs_benchmark": losses[model].mean() / losses[BENCHMARK].mean(),
-                    "dm_vs_benchmark": stat, "dm_pvalue": p,
-                    "mcs_pvalue": pvals[model], "in_mcs": pvals[model] > MCS_SIZE,
-                    "lowest_loss": model == best,
-                })
+                rows.append(
+                    {
+                        "window": window,
+                        "asset": asset,
+                        "proxy": proxy,
+                        "horizon": h,
+                        "model": model,
+                        "n": len(losses),
+                        "mean_qlike": losses[model].mean(),
+                        "ratio_vs_benchmark": losses[model].mean() / losses[BENCHMARK].mean(),
+                        "dm_vs_benchmark": stat,
+                        "dm_pvalue": p,
+                        "mcs_pvalue": pvals[model],
+                        "in_mcs": pvals[model] > MCS_SIZE,
+                        "lowest_loss": model == best,
+                    }
+                )
     return pd.DataFrame(rows)
 
 
@@ -133,8 +148,11 @@ def robust_winners(res: pd.DataFrame) -> pd.DataFrame:
     """Models in the MCS under every proxy an asset is scored on."""
     in_all = res.groupby(["window", "horizon", "asset", "model"])["in_mcs"].all()
     winners = in_all[in_all].reset_index()
-    return (winners.groupby(["window", "horizon", "asset"])["model"]
-            .apply(lambda m: ", ".join(sorted(m))).unstack("horizon"))
+    return (
+        winners.groupby(["window", "horizon", "asset"])["model"]
+        .apply(lambda m: ", ".join(sorted(m)))
+        .unstack("horizon")
+    )
 
 
 def calibration_pairs(df: pd.DataFrame) -> pd.DataFrame:
@@ -153,11 +171,18 @@ def calibration_pairs(df: pd.DataFrame) -> pd.DataFrame:
                 if len(losses) < 100:
                     continue
                 stat, p = diebold_mariano(losses[b + "_cal"], losses[b + "_raw"], h)
-                rows.append({
-                    "window": window, "asset": asset, "proxy": proxy, "horizon": h, "model": b,
-                    "ratio_cal_to_raw": losses[b + "_cal"].mean() / losses[b + "_raw"].mean(),
-                    "dm_cal_vs_raw": stat, "dm_pvalue": p,
-                })
+                rows.append(
+                    {
+                        "window": window,
+                        "asset": asset,
+                        "proxy": proxy,
+                        "horizon": h,
+                        "model": b,
+                        "ratio_cal_to_raw": losses[b + "_cal"].mean() / losses[b + "_raw"].mean(),
+                        "dm_cal_vs_raw": stat,
+                        "dm_pvalue": p,
+                    }
+                )
     return pd.DataFrame(rows)
 
 
@@ -174,16 +199,24 @@ def main() -> None:
     print("Models in the 90% Model Confidence Set under every proxy, by horizon:\n")
     print(winners.to_string())
     beat = res[(res.model != BENCHMARK)].assign(
-        beats=lambda r: (r.dm_vs_benchmark < 0) & (r.dm_pvalue < 0.05))
+        beats=lambda r: (r.dm_vs_benchmark < 0) & (r.dm_pvalue < 0.05)
+    )
     print("\nShare of (asset, proxy) cases where the model beats the benchmark (DM, 5%):\n")
-    print(beat.groupby(["window", "horizon", "model"])["beats"].mean().unstack("model")
-          .map("{:.0%}".format).to_string())
+    print(
+        beat.groupby(["window", "horizon", "model"])["beats"]
+        .mean()
+        .unstack("model")
+        .map("{:.0%}".format)
+        .to_string()
+    )
     sig = cal["dm_pvalue"] < 0.05
-    print(f"\nCalibrated vs raw, {len(cal)} comparisons: lower loss in "
-          f"{(cal.ratio_cal_to_raw < 1).sum()}, significantly lower in "
-          f"{(sig & (cal.dm_cal_vs_raw < 0)).sum()}, significantly higher in "
-          f"{(sig & (cal.dm_cal_vs_raw > 0)).sum()}; median ratio "
-          f"{cal.ratio_cal_to_raw.median():.3f}")
+    print(
+        f"\nCalibrated vs raw, {len(cal)} comparisons: lower loss in "
+        f"{(cal.ratio_cal_to_raw < 1).sum()}, significantly lower in "
+        f"{(sig & (cal.dm_cal_vs_raw < 0)).sum()}, significantly higher in "
+        f"{(sig & (cal.dm_cal_vs_raw > 0)).sum()}; median ratio "
+        f"{cal.ratio_cal_to_raw.median():.3f}"
+    )
 
 
 if __name__ == "__main__":

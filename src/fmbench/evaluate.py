@@ -73,16 +73,6 @@ def loss_table(df: pd.DataFrame, horizon: int, start=None, end=None) -> pd.DataF
     return wide.dropna().groupby(level="asset").mean()
 
 
-def var_hits(df: pd.DataFrame, level: str = "q01") -> pd.Series:
-    """Share of days on which the next-day return fell below the model's quantile.
-
-    Quantiles do not depend on the variance proxy, so only primary rows are counted.
-    """
-    d = primary(df)
-    d = d[(d["horizon"] == 1) & d[level].notna() & d["r1"].notna()]
-    return (d["r1"] < d[level]).groupby(d["model"]).mean()
-
-
 def robustness(df: pd.DataFrame, horizons=(1, 5, 22)) -> pd.DataFrame:
     """Best model per asset under gk and under cc, for assets scored on both.
 

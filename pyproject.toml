@@ -1,8 +1,11 @@
 [project]
 name = "fmbench"
 version = "0.1.0"
-description = "Time-series foundation models vs classical econometrics on financial data"
+description = "Time-series foundation models against classical econometrics in volatility forecasting"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Filippo Vicentini" }]
 requires-python = ">=3.11,<3.13"
 dependencies = [
     "numpy>=1.26",

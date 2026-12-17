@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use this benchmark, please cite it as below."
+title: "market-fm-bench: time-series foundation models against financial econometrics in volatility forecasting"
+authors:
+  - family-names: Vicentini
+    given-names: Filippo
+type: software
+license: MIT
+repository-code: "https://github.com/filippovicentini/market-fm-bench"
+date-released: 2026-12-17
+keywords:
+  - volatility forecasting
+  - time-series foundation models
+  - GARCH
+  - HAR
+  - Chronos
+  - TimesFM
+  - Value-at-Risk

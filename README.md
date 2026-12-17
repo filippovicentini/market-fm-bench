@@ -261,9 +261,11 @@ few points each time a model is added.
 - **No sign of memorization.** On November 2025 onward, a window no foundation model can have
   seen, the calibrated foundation models do not lose ground, and the return covariate
   still lowers Chronos-3's 1-day loss on the S&P 500 and Nasdaq by 5–12%.
-- **Calibration helps more than it hurts.** Over 702 comparisons (window × asset × proxy ×
-  horizon × model), the calibrated forecast is in the set and the raw one is not in 138
-  cases; the reverse happens in 67.
+- **Calibration almost always helps.** Each calibrated foundation-model forecast against
+  its own raw version, over 1053 comparisons (window × asset × proxy × horizon × 9 models,
+  `results/tables/calibration.csv`): the calibrated loss is lower in 1000, significantly
+  lower in 463 (Diebold–Mariano, 5%) and significantly higher in 9; the median loss is
+  13% lower (7% at 1 day, 19–22% at 5 and 22 days).
 
 ## Status
 

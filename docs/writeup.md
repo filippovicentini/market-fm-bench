@@ -120,8 +120,9 @@ Every forecast uses only data available at its origin date. Three places need ca
 - **Calibration.** A zero-shot forecast can be right in shape but wrong in level. Each
   foundation model therefore also enters in a calibrated version: its forecast times a
   scale factor estimated on its own errors over the previous 500 origins only. Calibration
-  usually helps: over 702 comparisons, the calibrated forecast is in the set of best models
-  and the raw one is not in 138 cases, the reverse in 67.
+  almost always helps: against its own raw version, the calibrated forecast has a lower
+  loss in 1,000 of 1,053 comparisons, significantly lower in 463 and significantly higher
+  in 9.
 - **Cross-learning.** Chronos can forecast several series jointly. That would let a
   forecast for one asset see another asset's future, so it is switched off.
 - **Fine-tuning.** Each year's model is trained only on data up to 31 December of the year

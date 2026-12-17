@@ -136,10 +136,37 @@ def robust_winners(res: pd.DataFrame) -> pd.DataFrame:
             .apply(lambda m: ", ".join(sorted(m))).unstack("horizon"))
 
 
+def calibration_pairs(df: pd.DataFrame) -> pd.DataFrame:
+    """Each calibrated forecast against its own raw version: loss ratio and DM test.
+
+    A direct comparison, unlike MCS membership, does not depend on which other models are
+    in the comparison.
+    """
+    bases = sorted({m[:-4] for m in df["model"].unique() if m.endswith("_raw")})
+    rows = []
+    for (asset, proxy, h), sub in df.groupby(["asset", "proxy", "horizon"]):
+        for window, (start, end) in WINDOWS.items():
+            for b in bases:
+                pair = sub[sub["model"].isin([b + "_cal", b + "_raw"])]
+                losses = loss_matrix(pair, asset, proxy, h, start, end)
+                if len(losses) < 100:
+                    continue
+                stat, p = diebold_mariano(losses[b + "_cal"], losses[b + "_raw"], h)
+                rows.append({
+                    "window": window, "asset": asset, "proxy": proxy, "horizon": h, "model": b,
+                    "ratio_cal_to_raw": losses[b + "_cal"].mean() / losses[b + "_raw"].mean(),
+                    "dm_cal_vs_raw": stat, "dm_pvalue": p,
+                })
+    return pd.DataFrame(rows)
+
+
 def main() -> None:
     TABLE_DIR.mkdir(parents=True, exist_ok=True)
-    res = run(with_realized(load_forecasts()))
+    df = with_realized(load_forecasts())
+    res = run(df)
     res.to_csv(TABLE_DIR / "significance.csv", index=False)
+    cal = calibration_pairs(df)
+    cal.to_csv(TABLE_DIR / "calibration.csv", index=False)
     pd.set_option("display.width", 160, "display.max_colwidth", 60)
     winners = robust_winners(res)
     winners.to_csv(TABLE_DIR / "mcs_robust.csv")
@@ -150,6 +177,12 @@ def main() -> None:
     print("\nShare of (asset, proxy) cases where the model beats the benchmark (DM, 5%):\n")
     print(beat.groupby(["window", "horizon", "model"])["beats"].mean().unstack("model")
           .map("{:.0%}".format).to_string())
+    sig = cal["dm_pvalue"] < 0.05
+    print(f"\nCalibrated vs raw, {len(cal)} comparisons: lower loss in "
+          f"{(cal.ratio_cal_to_raw < 1).sum()}, significantly lower in "
+          f"{(sig & (cal.dm_cal_vs_raw < 0)).sum()}, significantly higher in "
+          f"{(sig & (cal.dm_cal_vs_raw > 0)).sum()}; median ratio "
+          f"{cal.ratio_cal_to_raw.median():.3f}")
 
 
 if __name__ == "__main__":
